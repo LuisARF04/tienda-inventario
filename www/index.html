@@ -122,6 +122,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #lb.on{display:flex}
 #lb img{max-width:92%;max-height:92%;border-radius:20px;object-fit:contain}
 .daysep{font-size:12px;font-weight:700;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;letter-spacing:.06em}
+.lotrow{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.lotlbl{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
 .lotchip{padding:9px 14px;border-radius:7px;background:var(--tile);font-weight:600;font-size:13px;border:1px solid var(--line);text-align:left}
 .lotchip.on{border-color:var(--accent);background:var(--accent-soft)}
 .lotchip.off{opacity:.4}
@@ -386,6 +388,8 @@ let activeId=localStorage.getItem(ACTIVE_KEY)||'default';
 if(!registry.some(r=>r.id===activeId))activeId=registry[0].id;
 
 function load(id){try{const s=JSON.parse(localStorage.getItem(storageKeyFor(id)));if(s&&Array.isArray(s.products))return Object.assign(blank(),s)}catch(e){}return blank()}
+// Tasa USD→CUP (la última conocida; se actualiza al abrir la app)
+let RATE=(()=>{try{return JSON.parse(localStorage.getItem('inv_rate_v1')||'{}').usd||0}catch(e){return 0}})();
 let state=load(activeId);
 migrateLots();
 (()=>{const entry=registry.find(r=>r.id===activeId);if(entry&&state.store)entry.name=state.store;else if(entry)entry.name=entry.name||state.store;saveRegistry(registry)})();
@@ -394,7 +398,7 @@ function renameActiveStore(n){const entry=registry.find(r=>r.id===activeId);if(e
 function switchToStore(id){
   if(id===activeId){closeSheet();return}
   activeId=id;localStorage.setItem(ACTIVE_KEY,id);
-  state=load(id);migrateLots();ui.tab='home';closeSheet();applyTheme();render();
+  state=load(id);migrateLots();if(fillSaleRates())save();ui.tab='home';closeSheet();applyTheme();render();
 }
 function createStore(name){
   const id=uid();registry.push({id,name});saveRegistry(registry);
@@ -415,21 +419,26 @@ const thumb=(p,cls='')=>p&&p.img?`<div class="th ${cls}"><img src="${p.img}" alt
 
 /* ---------- lotes de compra (mismo producto, distintos precios de compra) ---------- */
 function migrateLots(){
+  // Cada precio guarda la moneda en que se escribió (los datos viejos estaban en la moneda de la tienda)
+  state.products.forEach(p=>{if(!p.priceCur)p.priceCur=state.cur;if(!p.costCur)p.costCur=state.cur});
+  state.sales.forEach(s=>{if(!s.cur)s.cur=state.cur;if(!s.rate&&RATE)s.rate=RATE});
   state.products.forEach(p=>{
     (p.variants||[]).forEach(v=>{
-      if(!Array.isArray(v.lots)||!v.lots.length){v.lots=[{id:uid(),cost:p.cost||0,qty:v.qty||0}];return}
+      if(Array.isArray(v.lots))v.lots.forEach(l=>{if(!l.costCur)l.costCur=p.costCur});
+      if(!Array.isArray(v.lots)||!v.lots.length){v.lots=[{id:uid(),cost:p.cost||0,costCur:p.costCur,qty:v.qty||0}];return}
       const lotSum=sum(v.lots,l=>l.qty);
       if(lotSum!==v.qty){
         const diff=v.qty-lotSum;
-        if(diff>0)v.lots.push({id:uid(),cost:p.cost||0,qty:diff});
-        else{let rem=-diff;for(let i=v.lots.length-1;i>=0&&rem>0;i--){const take=Math.min(v.lots[i].qty,rem);v.lots[i].qty-=take;rem-=take}v.lots=v.lots.filter(l=>l.qty>0);if(!v.lots.length)v.lots=[{id:uid(),cost:p.cost||0,qty:0}]}
+        if(diff>0)v.lots.push({id:uid(),cost:p.cost||0,costCur:p.costCur,qty:diff});
+        else{let rem=-diff;for(let i=v.lots.length-1;i>=0&&rem>0;i--){const take=Math.min(v.lots[i].qty,rem);v.lots[i].qty-=take;rem-=take}v.lots=v.lots.filter(l=>l.qty>0);if(!v.lots.length)v.lots=[{id:uid(),cost:p.cost||0,costCur:p.costCur,qty:0}]}
       }
     });
   });
 }
-function addLot(v,qty,cost){
-  const ex=v.lots.find(l=>Math.abs(l.cost-cost)<0.005);
-  if(ex)ex.qty+=qty;else v.lots.push({id:uid(),cost,qty});
+function addLot(v,qty,cost,cur){
+  cur=cur||state.cur;
+  const ex=v.lots.find(l=>(l.costCur||state.cur)===cur&&Math.abs(l.cost-cost)<0.005);
+  if(ex)ex.qty+=qty;else v.lots.push({id:uid(),cost,costCur:cur,qty});
   v.qty=sum(v.lots,l=>l.qty);
 }
 function defaultLot(v){if(!v)return null;return v.lots.find(l=>l.qty>0)||v.lots[0]||null}
@@ -438,6 +447,36 @@ async function fetchRate(){
     const r=await fetch(`https://raw.githubusercontent.com/LuisARF04/mis-finanzas/main/rates.json?t=${Date.now()}`,{cache:'no-store'});
     if(!r.ok)throw 0;const j=await r.json();if(!j.usd)throw 0;return j.usd;
   }catch(e){return null}
+}
+/* ---------- monedas ----------
+   Cada precio se guarda tal cual lo escribiste, con su moneda (priceCur, costCur, sale.cur).
+   Solo al MOSTRARLO se convierte a la moneda elegida en Configuración con la tasa del día,
+   así al volver a su moneda original siempre ves el número que pusiste.
+   Las ventas guardan la tasa del día en que se hicieron (sale.rate) y no cambian después. */
+function cv(v,from,to,rate){v=+v||0;if(!from||!to||from===to)return v;const r=rate||RATE;if(!r)return v;return from==='USD'?v*r:v/r}
+const D=(v,from,rate)=>cv(v,from||state.cur,state.cur,rate);
+const pPrice=p=>round2(D(p.price,p.priceCur));
+const pCost=p=>round2(D(p.cost,p.costCur));
+const lCost=(l,p)=>D(l.cost,l.costCur||(p&&p.costCur));
+const sPrice=s=>D(s.price,s.cur,s.rate);
+const sCost=s=>D(s.cost,s.cur,s.rate);
+const orig=(v,c)=>fmt(v)+' '+c;
+function fillSaleRates(){if(!RATE)return false;let n=0;state.sales.forEach(s=>{if(!s.rate){s.rate=RATE;n++}});return n>0}
+async function refreshRate(){
+  const r=await fetchRate();if(!r)return false;
+  const changed=r!==RATE;RATE=r;
+  try{localStorage.setItem('inv_rate_v1',JSON.stringify({usd:r,at:Date.now()}))}catch(e){}
+  const filled=fillSaleRates();if(filled)save();
+  if(changed||filled){render();if(ov&&ov.type==='detail')renderOv()}
+  return true;
+}
+function lotKey(l,p){return (l.costCur||(p&&p.costCur)||state.cur)+'|'+round2(l.cost)}
+// Agrupa los lotes con stock por precio de compra (el mismo precio en varias tallas es un solo lote)
+function lotGroupsOf(p){
+  const m=new Map();
+  (p.variants||[]).forEach(v=>(v.lots||[]).forEach(l=>{if(!(l.qty>0))return;const k=lotKey(l,p);
+    if(!m.has(k))m.set(k,{key:k,cost:String(round2(l.cost)),cur:l.costCur||p.costCur||state.cur,qty:0});m.get(k).qty+=l.qty}));
+  return [...m.values()];
 }
 function inPeriod(iso,p){const t=new Date(iso).getTime(),n=new Date(),sod=new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime();
   if(p==='today')return t>=sod;const map={'7':6,'15':14,'30':29};if(map[p]!==undefined)return t>=sod-map[p]*864e5;return true}
@@ -500,9 +539,9 @@ const periodChips=(cur,act)=>`<div class="chips">${PERIODS.map(([k,l])=>`<button
 
 function homeHTML(){
   const S=state.sales.filter(s=>inPeriod(s.date,ui.period));
-  const rev=sum(S,s=>s.qty*s.price),prof=rev-sum(S,s=>s.qty*s.cost),units=sum(S,s=>s.qty);
-  const revAll=sum(state.sales,s=>s.qty*s.price),costAll=sum(state.sales,s=>s.qty*s.cost);
-  const stockUnits=sum(state.products,stock),stockCost=sum(state.products,p=>p.cost*stock(p)),stockVal=sum(state.products,p=>p.price*stock(p));
+  const rev=sum(S,s=>s.qty*sPrice(s)),prof=rev-sum(S,s=>s.qty*sCost(s)),units=sum(S,s=>s.qty);
+  const revAll=sum(state.sales,s=>s.qty*sPrice(s)),costAll=sum(state.sales,s=>s.qty*sCost(s));
+  const stockUnits=sum(state.products,stock),stockCost=sum(state.products,p=>sum(p.variants||[],v=>sum(v.lots||[],l=>l.qty*lCost(l,p)))),stockVal=sum(state.products,p=>pPrice(p)*stock(p));
   const invested=costAll+stockCost,pct=invested?Math.min(100,revAll/invested*100):0;
   const recent=state.sales.slice(0,3);
   return `<div class="top"><div class="title" style="flex:1;text-align:left">Tienda: ${esc(state.store)}</div><button class="circ" data-act="switchstore" aria-label="Cambiar de tienda">${ic('store')}</button></div>
@@ -531,17 +570,17 @@ function homeHTML(){
 function chartHTML(){
   const now=new Date(),days=[];
   for(let i=6;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i),s=d.getTime(),e=s+864e5;
-    const pr=sum(state.sales.filter(x=>{const t=new Date(x.date).getTime();return t>=s&&t<e}),x=>x.qty*(x.price-x.cost));
+    const pr=sum(state.sales.filter(x=>{const t=new Date(x.date).getTime();return t>=s&&t<e}),x=>x.qty*(sPrice(x)-sCost(x)));
     days.push({l:'DLMXJVS'[d.getDay()],pr,today:i===0})}
   const mx=Math.max(1,...days.map(d=>Math.abs(d.pr)));
   return `<div class="chart"><div class="hd"><span class="muted">Últimos 7 días</span><b>${sgn(sum(days,d=>d.pr))} ${state.cur}</b></div>
     <div class="bars">${days.map(d=>`<div class="col ${d.today?'today':''}"><div class="bar ${d.pr<0?'neg':''}" style="height:${Math.max(5,Math.abs(d.pr)/mx*80)}%"></div><span>${d.l}</span></div>`).join('')}</div></div>`;
 }
 function saleRow(s){
-  const p=prod(s.pid),pr=s.qty*(s.price-s.cost);
+  const p=prod(s.pid),pr=s.qty*(sPrice(s)-sCost(s));
   return `<button class="row" data-act="opensale" data-id="${s.id}">${thumb(p,'sm')}
     <div class="rm"><div class="rn">${esc(s.name)}</div><div class="rs">${esc(s.variant)}, ${s.qty} ${s.qty>1?'unidades':'unidad'}<br>${fdate(s.date)}</div></div>
-    <div class="rr"><b>${fmt(s.qty*s.price)}</b><span class="pillx ${pr>=0?'good':'bad'}">${sgn(pr)}</span></div></button>`;
+    <div class="rr"><b>${fmt(s.qty*sPrice(s))}</b><span class="pillx ${pr>=0?'good':'bad'}">${sgn(pr)}</span></div></button>`;
 }
 
 function filtered(){
@@ -564,7 +603,7 @@ function gridHTML(){
     return `<button class="pcard ${st?'':'out'}" data-act="open" data-id="${p.id}">${thumb(p)}
       <div class="pn">${esc(p.name)}</div>
       <div class="ps ${st&&st<=2?'low':''}" ${st&&st<=2?'style="color:var(--bad)"':''}>${st?st+(st>1?' en stock':' en stock'):'Agotado'}${p.supplier?'':''}</div>
-      <div class="pp"><b>${fmt(p.price)}</b><small>${state.cur}</small><span class="plus">${ic('plus')}</span></div></button>`}).join('')}</div>`;
+      <div class="pp"><b>${fmt(pPrice(p))}</b><small>${state.cur}</small><span class="plus">${ic('plus')}</span></div></button>`}).join('')}</div>`;
 }
 function invHTML(){
   const cats=['Todos',...CATS.map(c=>c.n).filter(n=>state.products.some(p=>p.cat===n)),'Poco stock'];
@@ -589,7 +628,7 @@ function dayLabel(d){const n=new Date();if(d.toDateString()===n.toDateString())r
   return d.getDate()+' de '+MESES[d.getMonth()]+(d.getFullYear()!==n.getFullYear()?' de '+d.getFullYear():'')}
 function salesListHTML(){
   const S=salesFilteredList();
-  const rev=sum(S,s=>s.qty*s.price),prof=rev-sum(S,s=>s.qty*s.cost);
+  const rev=sum(S,s=>s.qty*sPrice(s)),prof=rev-sum(S,s=>s.qty*sCost(s));
   const groups=[];let lastKey='';
   S.forEach(s=>{const d=new Date(s.date),key=d.toDateString();if(key!==lastKey){groups.push({key,date:d,items:[]});lastKey=key}groups[groups.length-1].items.push(s)});
   return `<div class="sumbar"><div><span>Ventas</span><b>${S.length}</b></div><div><span>Ingresos</span><b>${fmt(rev)}</b></div><div><span>Ganancia</span><b style="color:${prof>=0?'var(--good)':'var(--bad)'}">${sgn(prof)}</b></div></div>
@@ -619,7 +658,8 @@ function moreHTML(){
       <div id="linkbox">${linkBoxHTML()}</div>
     </div>
     <div class="opt"><div>${ic('palette')}<span>Apariencia</span></div>${seg([['auto','Automático'],['light','Claro'],['dark','Oscuro']],state.theme,'theme')}</div>
-    <div class="opt"><div>${ic('coin')}<span>Moneda</span></div>${seg(CURS.map(c=>[c,c]),state.cur,'cur')}</div>
+    <div class="opt"><div>${ic('coin')}<span>Ver precios en</span></div>${seg(CURS.map(c=>[c,c]),state.cur,'cur')}
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0;line-height:1.45">Cada precio guarda la moneda en que lo escribiste. Al cambiar aquí se convierte con la tasa del día${RATE?` (1 USD = ${fmt(RATE)} CUP)`:''}; las ventas usan la tasa del día en que se hicieron.</p></div>
     <button class="mrow" data-act="export">${ic('up')}<span>Exportar respaldo</span>${ic('chev')}</button>
     <button class="mrow" data-act="import">${ic('down')}<span>Importar respaldo</span>${ic('chev')}</button>
     <button class="mrow" data-act="demo">${ic('sparkle')}<span>Cargar datos de ejemplo</span>${ic('chev')}</button>
@@ -640,10 +680,10 @@ function renderOv(){
 function detailHTML(){
   const p=prod(ov.id);if(!p){closeOv();return ''}
   let v=p.variants.find(x=>x.id===ov.vid);if(!v){v=p.variants.find(x=>x.qty>0)||p.variants[0];ov.vid=v&&v.id}
-  if(v&&(!Array.isArray(v.lots)||!v.lots.length))v.lots=[{id:uid(),cost:p.cost||0,qty:v.qty||0}];
+  if(v&&(!Array.isArray(v.lots)||!v.lots.length))v.lots=[{id:uid(),cost:p.cost||0,costCur:p.costCur,qty:v.qty||0}];
   let lot=v&&v.lots.find(l=>l.id===ov.lotId);if(!lot){lot=defaultLot(v);ov.lotId=lot&&lot.id}
   const st=stock(p),can=!!(lot&&lot.qty>0);
-  const S=state.sales.filter(s=>s.pid===p.id),rev=sum(S,s=>s.qty*s.price),prof=rev-sum(S,s=>s.qty*s.cost);
+  const S=state.sales.filter(s=>s.pid===p.id),rev=sum(S,s=>s.qty*sPrice(s)),prof=rev-sum(S,s=>s.qty*sCost(s));
   const price=num(ov.price);
   const availLots=v?v.lots.filter(l=>l.qty>0):[];
   return `<div class="screen"><div class="sheet">
@@ -654,14 +694,15 @@ function detailHTML(){
     <div class="h4">Talla, tamaño o color</div>
     <div class="vchips">${p.variants.map(x=>`<button class="vchip ${x.id===ov.vid?'on':''} ${x.qty<1?'off':''}" ${x.qty<1?'disabled':''} data-act="pickvar" data-id="${x.id}">${esc(vlabel(x))}<i>${x.qty}</i></button>`).join('')}</div>
     ${availLots.length>1?`<div class="h4">Lote de compra a vender</div>
-    <div class="vchips">${availLots.map(l=>`<button class="lotchip ${l.id===ov.lotId?'on':''}" data-act="picklot" data-id="${l.id}">Compra: ${fmt(l.cost)} ${state.cur}<i style="display:block;color:var(--muted);font-weight:600">${l.qty} disp.</i></button>`).join('')}</div>`:''}
+    <div class="vchips">${availLots.map(l=>`<button class="lotchip ${l.id===ov.lotId?'on':''}" data-act="picklot" data-id="${l.id}">Compra: ${fmt(lCost(l,p))} ${state.cur}${(l.costCur||state.cur)!==state.cur?` <span style="color:var(--muted)">(${orig(l.cost,l.costCur)})</span>`:''}<i style="display:block;color:var(--muted);font-weight:600">${l.qty} disp.</i></button>`).join('')}</div>`:''}
     <div class="h4">Precio de venta por unidad</div>
     <input class="inp" data-f="price" inputmode="decimal" value="${esc(ov.price)}" autocomplete="off">
+    ${(p.priceCur||state.cur)!==state.cur?`<p class="muted" style="font-size:12.5px;margin:6px 2px 0">Precio guardado: ${orig(p.price,p.priceCur)}${RATE?` · 1 USD = ${fmt(RATE)} CUP`:''}</p>`:''}
     <div class="mg" id="sellmg" style="margin:10px 0 0"></div>
     <div class="h4">Fecha de la venta</div>
     <input class="inp" type="date" data-f="sdate" value="${ov.sdate||todayYMD()}" max="${todayYMD()}">
     <div class="h4">Resumen del producto</div>
-    <div class="fin"><div><span>Compra${availLots.length>1?' (lote)':''}</span><b>${fmt(lot?lot.cost:p.cost)}</b></div><div><span>Vendidos</span><b>${sum(S,s=>s.qty)}</b></div><div><span>Ganancia total</span><b style="color:${prof>=0?'var(--good)':'var(--bad)'}">${sgn(prof)}</b></div></div>
+    <div class="fin"><div><span>Compra${availLots.length>1?' (lote)':''}</span><b>${fmt(lot?lCost(lot,p):pCost(p))}</b>${lot&&(lot.costCur||state.cur)!==state.cur?`<span>${orig(lot.cost,lot.costCur)}</span>`:''}</div><div><span>Vendidos</span><b>${sum(S,s=>s.qty)}</b></div><div><span>Ganancia total</span><b style="color:${prof>=0?'var(--good)':'var(--bad)'}">${sgn(prof)}</b></div></div>
     ${p.desc?`<div class="h4">Notas</div><p class="desc">${esc(p.desc)}</p>`:''}
     <button class="ghostbtn" data-act="restock">${ic('plus')}Reabastecer stock</button>
   </div>
@@ -670,13 +711,15 @@ function detailHTML(){
 function sellDom(){
   const p=prod(ov.id);if(!p)return;
   const v=p.variants.find(x=>x.id===ov.vid),lot=v&&v.lots&&v.lots.find(l=>l.id===ov.lotId);
-  const price=num(ov.price),u=price-(lot?lot.cost:p.cost);
+  const price=num(ov.price),u=price-(lot?lCost(lot,p):pCost(p));
   const t=$('#tot');if(t)t.innerHTML=fmt(price*ov.qty)+`<em>${state.cur}</em>`;
   const m=$('#sellmg');if(m)m.innerHTML=`Ganancia de esta venta: <b class="${u>=0?'g':'r'}">${sgn(u*ov.qty)} ${state.cur}</b>`;
 }
-function blankDraft(){return {name:'',supplier:'',cat:'Ropa y Calzado',cost:'',costCurr:state.cur,price:'',desc:'',img:'',variants:[{id:uid(),size:'',color:'',qty:''}]}}
+function blankDraft(){return {name:'',supplier:'',cat:'Ropa y Calzado',cost:'',costCurr:state.cur,price:'',priceCur:state.cur,lotGroups:[],desc:'',img:'',variants:[{id:uid(),size:'',color:'',qty:''}]}}
 function formHTML(){
   const d=draft,sups=[...new Set(state.products.map(p=>p.supplier).filter(Boolean))];
+  const multi=!!(d.id&&d.lotGroups&&d.lotGroups.length>1);
+  const curSeg=(act,on,pre)=>`<div class="seg sm">${CURS.map(c=>`<button data-act="${act}" data-id="${pre||''}${c}" class="${on===c?'on':''}">${c}</button>`).join('')}</div>`;
   return `<div class="screen"><div class="navhead"><button class="circ ghostw" data-act="formback" aria-label="Volver">${ic('back')}</button><h2>${d.id?'Editar producto':'Nuevo producto'}</h2>
       ${d.id?`<button class="circ ghostw" data-act="delprod" aria-label="Eliminar">${ic('trash')}</button>`:'<span class="circ ph0"></span>'}</div>
     <div class="sheet inset">
@@ -685,9 +728,13 @@ function formHTML(){
       <div class="field"><label>Nombre del producto</label><input class="inp" data-f="name" value="${esc(d.name)}" placeholder="Ej. Camiseta oversize" autocomplete="off"></div>
       <div class="field"><label>Tienda donde lo compraste</label><input class="inp" data-f="supplier" list="suplist" value="${esc(d.supplier)}" placeholder="Ej. Mercado Central" autocomplete="off"><datalist id="suplist">${sups.map(s=>`<option value="${esc(s)}">`).join('')}</datalist></div>
       <div class="field"><label>Categoría</label><div class="selectwrap"><select data-f="cat">${CATS.map(c=>`<option value="${c.n}" ${d.cat===c.n?'selected':''}>${c.e} ${c.n}</option>`).join('')}</select>${ic('chev')}</div></div>
-      <div class="two"><div class="field"><label>Precio de compra</label><input class="inp" data-f="cost" inputmode="decimal" value="${esc(d.cost)}" placeholder="0" autocomplete="off">
-          <div class="seg sm">${CURS.map(c=>`<button data-act="costcurr" data-id="${c}" class="${(d.costCurr||state.cur)===c?'on':''}">${c}</button>`).join('')}</div></div>
-        <div class="field"><label>Precio de venta (${state.cur})</label><input class="inp" data-f="price" inputmode="decimal" value="${esc(d.price)}" placeholder="0" autocomplete="off"></div></div>
+      <div class="two"><div class="field"><label>${multi?'Compra (nuevas)':'Precio de compra'}</label><input class="inp" data-f="cost" inputmode="decimal" value="${esc(d.cost)}" placeholder="0" autocomplete="off">
+          ${curSeg('costcurr',d.costCurr||state.cur)}</div>
+        <div class="field"><label>Precio de venta</label><input class="inp" data-f="price" inputmode="decimal" value="${esc(d.price)}" placeholder="0" autocomplete="off">
+          ${curSeg('pricecurr',d.priceCur||state.cur)}</div></div>
+      ${multi?`<div class="field" style="margin-bottom:8px"><label>Lotes de compra que ya tienes</label></div>
+      ${d.lotGroups.map((g,i)=>`<div class="lotrow"><div class="lotlbl">Lote ${i+1} · ${g.qty} disp.</div>
+        <input class="inp" data-f="lg" data-i="${i}" inputmode="decimal" value="${esc(g.cost)}" placeholder="0" autocomplete="off">${curSeg('lgcur',g.cur,i+':')}</div>`).join('')}`:''}
       <div class="mg" id="mg"></div>
       <div class="field" style="margin-bottom:8px"><label>Variantes (talla o tamaño, color y cantidad)</label></div>
       ${d.variants.map((v,i)=>`<div class="vrow"><input class="inp" data-f="v" data-i="${i}" data-k="size" value="${esc(v.size)}" placeholder="Talla / tamaño"><input class="inp" data-f="v" data-i="${i}" data-k="color" value="${esc(v.color)}" placeholder="Color"><input class="inp" data-f="v" data-i="${i}" data-k="qty" inputmode="numeric" value="${esc(v.qty)}" placeholder="Cant."><button data-act="delvar" data-id="${i}" aria-label="Quitar">${ic('trash')}</button></div>`).join('')}
@@ -697,7 +744,7 @@ function formHTML(){
     <div class="bbar"><button class="pill full" data-act="save">Guardar producto</button></div></div>`;
 }
 function margin(){
-  const m=$('#mg');if(!m||!draft)return;const c=num(draft.cost),p=num(draft.price),u=p-c;
+  const m=$('#mg');if(!m||!draft)return;const c=cv(num(draft.cost),draft.costCurr||state.cur,state.cur),p=cv(num(draft.price),draft.priceCur||state.cur,state.cur),u=p-c;
   if(!c){m.innerHTML=p?'Escribe el precio de compra para ver el % de ganancia.':'Escribe los precios para ver tu ganancia por unidad.';return}
   const pct=u/c*100,cls=pct<30?'r':(pct<60?'o':'g');
   m.innerHTML=`Ganancia por unidad: <b class="${cls}">${sgn(u)} ${state.cur}</b> (<b class="${cls}">${sgn(Math.round(pct*100)/100)}%</b> sobre lo que pagaste)`;
@@ -801,7 +848,7 @@ function salePickHTML(q){
   q=(q||'').trim().toLowerCase();
   const L=state.products.filter(p=>stock(p)>0&&(!q||p.name.toLowerCase().includes(q)));
   if(!L.length)return'<p class="muted" style="text-align:center;padding:16px 0">Ningún producto coincide</p>';
-  return L.map(p=>`<button class="row" data-act="salepick" data-id="${p.id}"><div class="th sm">${p.img?`<img src="${p.img}" alt="">`:`<span>${catE(p.cat)}</span>`}</div><div class="rm"><div class="rn">${esc(p.name)}</div><div class="rs">${stock(p)} disp.</div></div><div class="rr"><b>${fmt(p.price)}</b></div></button>`).join('');
+  return L.map(p=>`<button class="row" data-act="salepick" data-id="${p.id}"><div class="th sm">${p.img?`<img src="${p.img}" alt="">`:`<span>${catE(p.cat)}</span>`}</div><div class="rm"><div class="rn">${esc(p.name)}</div><div class="rs">${stock(p)} disp.</div></div><div class="rr"><b>${fmt(pPrice(p))}</b></div></button>`).join('');
 }
 function ask(t,m,yes,cb,danger){confirmCb=cb;openSheet(`<h3>${t}</h3><p class="muted">${m}</p><div class="btnrow"><button class="btn ghost" data-act="sheetclose">Cancelar</button><button class="btn ${danger?'danger':''}" data-act="confirm">${yes}</button></div>`)}
 
@@ -827,11 +874,11 @@ const ACT={
   sup:id=>{ui.sup=id;render()},
   search:()=>{ui.search=!ui.search;if(!ui.search)ui.q='';render();if(ui.search)$('#q').focus()},
   ssearch:()=>{ui.sSearch=!ui.sSearch;if(!ui.sSearch){ui.sq='';ui.sFrom='';ui.sTo=''}render();if(ui.sSearch){const el=$('#sq');if(el)el.focus()}},
-  open:id=>{const p=prod(id);if(!p)return;const v=p.variants.find(v=>v.qty>0)||p.variants[0];ov={type:'detail',id,vid:v&&v.id,qty:1,price:String(p.price)};openOv()},
+  open:id=>{const p=prod(id);if(!p)return;const v=p.variants.find(v=>v.qty>0)||p.variants[0];ov={type:'detail',id,vid:v&&v.id,qty:1,price:String(pPrice(p))};openOv()},
   close:()=>closeOv(),
   new:()=>{draft=blankDraft();ov={type:'form'};openOv();margin()},
-  edit:()=>{const p=prod(ov.id);draft=JSON.parse(JSON.stringify(p));draft.cost=String(p.cost);draft.costCurr=state.cur;draft.price=String(p.price);draft.variants.forEach(v=>v.qty=String(v.qty));ov={type:'form',id:p.id};renderOv();margin()},
-  formback:()=>{if(ov.id){const p=prod(ov.id);draft=null;ov={type:'detail',id:p.id,vid:(p.variants.find(v=>v.qty>0)||p.variants[0]).id,qty:1,price:String(p.price)};renderOv()}else closeOv()},
+  edit:()=>{const p=prod(ov.id);draft=JSON.parse(JSON.stringify(p));draft.lotGroups=lotGroupsOf(p);const g0=draft.lotGroups.length===1?draft.lotGroups[0]:null;draft.cost=g0?g0.cost:String(p.cost);draft.costCurr=g0?g0.cur:(p.costCur||state.cur);draft.price=String(p.price);draft.priceCur=p.priceCur||state.cur;draft.variants.forEach(v=>v.qty=String(v.qty));ov={type:'form',id:p.id};renderOv();margin()},
+  formback:()=>{if(ov.id){const p=prod(ov.id);draft=null;ov={type:'detail',id:p.id,vid:(p.variants.find(v=>v.qty>0)||p.variants[0]).id,qty:1,price:String(pPrice(p))};renderOv()}else closeOv()},
   addvar:()=>{draft.variants.push({id:uid(),size:'',color:'',qty:''});renderOv();margin();const r=document.querySelectorAll('.vrow');r[r.length-1].querySelector('input').focus()},
   delvar:id=>{if(draft.variants.length>1){draft.variants.splice(+id,1);renderOv();margin()}else toast('Debe haber al menos una variante')},
   photo:()=>{photoTarget='product';$('#file').click()},
@@ -858,34 +905,36 @@ const ACT={
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(state.storeId).then(()=>toast('ID copiado')).catch(()=>toast('No se pudo copiar'));
     else toast('No se pudo copiar');
   },
-  save:async()=>{
+  save:()=>{
     const d=draft;if(!d.name.trim())return toast('Escribe el nombre del producto');
     if(num(d.price)<=0)return toast('Escribe el precio de venta');
-    let cost=num(d.cost);
-    if((d.costCurr||state.cur)!==state.cur){
-      toast('Convirtiendo precio de compra…');
-      const rate=await fetchRate();
-      if(!rate){toast('No se pudo obtener la tasa de cambio para convertir. Verifica tu conexión e intenta de nuevo.');return}
-      cost=state.cur==='CUP'?round2(cost*rate):round2(cost/rate);
-    }
+    // Los precios se guardan tal cual, en la moneda elegida (sin convertir)
+    const cost=num(d.cost),cc=d.costCurr||state.cur,old=d.id?prod(d.id):null,groups=old?(d.lotGroups||[]):[];
+    // Nuevo precio de cada lote existente (si hay un solo lote, lo cambia el campo "Precio de compra")
+    const remap={};
+    if(groups.length===1)remap[groups[0].key]={cost,cur:cc};
+    else groups.forEach(g=>{remap[g.key]={cost:num(g.cost),cur:g.cur}});
     const vs=d.variants.map(v=>{
       const qty=Math.max(0,parseInt(v.qty)||0);
-      let lots=Array.isArray(v.lots)?v.lots.map(l=>({id:l.id||uid(),cost:l.cost,qty:l.qty})):[];
+      let lots=Array.isArray(v.lots)?v.lots.map(l=>{const m=remap[lotKey(l,old)];
+        return {id:l.id||uid(),cost:m?m.cost:l.cost,costCur:m?m.cur:(l.costCur||(old&&old.costCur)||state.cur),qty:l.qty}}):[];
       const lotSum=sum(lots,l=>l.qty);
       if(qty!==lotSum){
         const diff=qty-lotSum;
-        if(diff>0)lots.push({id:uid(),cost,qty:diff});
+        if(diff>0)lots.push({id:uid(),cost,costCur:cc,qty:diff});
         else{let rem=-diff;for(let i=lots.length-1;i>=0&&rem>0;i--){const take=Math.min(lots[i].qty,rem);lots[i].qty-=take;rem-=take}lots=lots.filter(l=>l.qty>0)}
       }
-      if(!lots.length)lots=[{id:uid(),cost,qty:0}];
+      if(!lots.length)lots=[{id:uid(),cost,costCur:cc,qty:0}];
       return {id:v.id,size:v.size.trim(),color:v.color.trim(),qty,lots};
     });
-    const p={id:d.id||uid(),name:d.name.trim(),supplier:d.supplier.trim(),cat:d.cat,cost,price:num(d.price),desc:d.desc.trim(),img:d.img||'',variants:vs,created:d.created||Date.now()};
+    const p={id:d.id||uid(),name:d.name.trim(),supplier:d.supplier.trim(),cat:d.cat,cost,costCur:cc,price:num(d.price),priceCur:d.priceCur||state.cur,desc:d.desc.trim(),img:d.img||'',variants:vs,created:d.created||Date.now()};
     const i=state.products.findIndex(x=>x.id===p.id);if(i>-1)state.products[i]=p;else state.products.unshift(p);
     save();
-    if(d.id){draft=null;ov={type:'detail',id:p.id,vid:(vs.find(v=>v.qty>0)||vs[0]).id,qty:1,lotId:null,price:String(p.price)};renderOv();render()}else closeOv();
+    if(d.id){draft=null;ov={type:'detail',id:p.id,vid:(vs.find(v=>v.qty>0)||vs[0]).id,qty:1,lotId:null,price:String(pPrice(p))};renderOv();render()}else closeOv();
     toast(d.id?'Cambios guardados':'Producto agregado');
   },
+  pricecurr:id=>{draft.priceCur=id;renderOv();margin()},
+  lgcur:id=>{const [i,c]=id.split(':');draft.lotGroups[+i].cur=c;renderOv();margin()},
   costcurr:id=>{draft.costCurr=id;renderOv();margin()},
   delprod:()=>ask('¿Eliminar producto?','Se quitará del inventario. Tus ventas anteriores se conservan en el historial.','Eliminar',()=>{state.products=state.products.filter(p=>p.id!==ov.id);save();closeOv();toast('Producto eliminado')},true),
   pickvar:id=>{ov.vid=id;ov.qty=1;ov.lotId=null;renderOv()},
@@ -903,67 +952,58 @@ const ACT={
     // Fecha elegida (si es un día anterior a hoy se guarda ese día, a la hora actual)
     const sd=ov.sdate&&ov.sdate<todayYMD()?ov.sdate:null;let when=new Date();
     if(sd){const [y,m,d]=sd.split('-').map(Number);when=new Date(y,m-1,d,when.getHours(),when.getMinutes(),when.getSeconds())}
-    const sale={id:uid(),pid:p.id,vid:v.id,lotId:lot.id,name:p.name,variant:vlabel(v),qty:ov.qty,cost:lot.cost,price,date:when.toISOString()};
+    // La venta queda en la moneda que estás viendo, con la tasa de hoy: no cambia aunque luego suba o baje el dólar
+    const sale={id:uid(),pid:p.id,vid:v.id,lotId:lot.id,name:p.name,variant:vlabel(v),qty:ov.qty,cost:round2(lCost(lot,p)),price,cur:state.cur,rate:RATE||null,date:when.toISOString()};
     state.sales.unshift(sale);state.sales.sort((a,b)=>b.date.localeCompare(a.date));
     save();const sold=ov.qty,nv=p.variants.find(x=>x.qty>0);
     ov.vid=(nv||v).id;ov.lotId=null;ov.qty=1;renderOv();sellDom();toast(`Venta registrada: ${fmt(price*sold)} ${state.cur}${sd?' ('+sd.split('-').reverse().join('/')+')':''}`);
     pushSale(sale);
   },
-  restock:()=>{const p=prod(ov.id);restockCurr=state.cur;
+  restock:keep=>{const p=prod(ov.id);if(keep!==true)restockCurr=p.costCur||state.cur;
     openSheet(`<h3>Reabastecer</h3><p class="muted">Suma unidades al stock de ${esc(p.name)}. Si el precio de compra es distinto al de antes, se guarda como un lote nuevo (podrás elegir cuál vender).</p>
       <div class="field"><label>Variante</label><select class="inp" id="rs-v">${p.variants.map(v=>`<option value="${v.id}" ${v.id===ov.vid?'selected':''}>${esc(vlabel(v))} (hay ${v.qty})</option>`).join('')}</select></div>
       <div class="field"><label>Cantidad que llegó</label><input class="inp" id="rs-q" inputmode="numeric" placeholder="0"></div>
-      <div class="field"><label>Precio de compra de este lote</label><input class="inp" id="rs-c" inputmode="decimal" placeholder="${p.cost}">
+      <div class="field"><label>Precio de compra de este lote</label><input class="inp" id="rs-c" inputmode="decimal" placeholder="${fmt(p.cost)} ${p.costCur||state.cur}">
         <div class="seg sm">${CURS.map(c=>`<button data-act="rscurr" data-id="${c}" class="${restockCurr===c?'on':''}">${c}</button>`).join('')}</div></div>
       <button class="btn full" data-act="dorestock">Agregar al inventario</button>`)},
-  rscurr:id=>{restockCurr=id;ACT.restock()},
-  dorestock:async()=>{const p=prod(ov.id),v=p.variants.find(x=>x.id===$('#rs-v').value),q=parseInt($('#rs-q').value)||0;
+  rscurr:id=>{const c=$('#rs-c'),q=$('#rs-q'),vv=$('#rs-v'),keep=[c&&c.value,q&&q.value,vv&&vv.value];restockCurr=id;ACT.restock(true);if(keep[0])$('#rs-c').value=keep[0];if(keep[1])$('#rs-q').value=keep[1];if(keep[2])$('#rs-v').value=keep[2]},
+  dorestock:()=>{const p=prod(ov.id),v=p.variants.find(x=>x.id===$('#rs-v').value),q=parseInt($('#rs-q').value)||0;
     if(q<1)return toast('Escribe la cantidad');
-    let c=num($('#rs-c').value)||p.cost||0;
-    if(restockCurr!==state.cur){
-      toast('Convirtiendo precio de compra…');
-      const rate=await fetchRate();
-      if(!rate){toast('No se pudo obtener la tasa de cambio. Verifica tu conexión e intenta de nuevo.');return}
-      c=state.cur==='CUP'?round2(c*rate):round2(c/rate);
-    }
-    addLot(v,q,c);p.cost=c;
+    // Sin escribir precio: se usa el del producto, en su moneda
+    const typed=num($('#rs-c').value),c=typed||p.cost||0,cur=typed?restockCurr:(p.costCur||state.cur);
+    addLot(v,q,c,cur);p.cost=c;p.costCur=cur;
     ov.vid=v.id;ov.lotId=null;save();closeSheet();renderOv();sellDom();toast('Stock actualizado')},
-  opensale:id=>{const s=state.sales.find(x=>x.id===id);if(!s)return;const pr=s.qty*(s.price-s.cost);
+  opensale:id=>{const s=state.sales.find(x=>x.id===id);if(!s)return;const sp=round2(sPrice(s)),sc=round2(sCost(s)),pr=s.qty*(sp-sc);
     openSheet(`<h3>${esc(s.name)}</h3><p class="muted">${esc(s.variant)}, ${fdate(s.date)}</p>
       <div class="field"><label>Cantidad</label><input class="inp" id="es-q" inputmode="numeric" value="${s.qty}"></div>
-      <div class="field"><label>Precio por unidad (${state.cur})</label><input class="inp" id="es-p" inputmode="decimal" value="${s.price}"></div>
-      <div class="field"><label>Costo por unidad (${state.cur})</label><input class="inp" id="es-c" inputmode="decimal" value="${s.cost}"></div>
-      <div class="kv"><span>Total cobrado</span><b id="es-tot">${money(s.qty*s.price)}</b></div>
+      <div class="field"><label>Precio por unidad (${state.cur})</label><input class="inp" id="es-p" inputmode="decimal" value="${sp}"></div>
+      <div class="field"><label>Costo por unidad (${state.cur})</label><input class="inp" id="es-c" inputmode="decimal" value="${sc}"></div>
+      <div class="kv"><span>Total cobrado</span><b id="es-tot">${money(s.qty*sp)}</b></div>
       <div class="kv"><span>Ganancia</span><b id="es-prof" style="color:${pr>=0?'var(--good)':'var(--bad)'}">${sgn(pr)} ${state.cur}</b></div>
       <div class="btnrow" style="margin-top:18px"><button class="btn ghost" data-act="sheetclose">Cerrar</button><button class="btn" data-act="savesale" data-id="${s.id}">Guardar cambios</button></div>
       <button class="btn danger full" style="margin-top:10px" data-act="undosale" data-id="${s.id}">Devolver al stock</button>`)},
   savesale:id=>{const s=state.sales.find(x=>x.id===id);if(!s)return;
     const q=Math.max(1,parseInt($('#es-q').value)||1),pr=num($('#es-p').value),c=num($('#es-c').value);
     if(pr<=0)return toast('Escribe el precio por unidad');
-    s.qty=q;s.price=pr;s.cost=c;save();closeSheet();render();toast('Venta actualizada. El stock no cambia: usa "Devolver al stock" si también necesitas ajustarlo.')},
+    // Se guarda en la moneda original de la venta, con su tasa (solo si lo cambiaste)
+    const sc0=s.cur||state.cur;if(pr!==round2(sPrice(s)))s.price=round2(cv(pr,state.cur,sc0,s.rate));if(c!==round2(sCost(s)))s.cost=round2(cv(c,state.cur,sc0,s.rate));
+    s.qty=q;save();closeSheet();render();toast('Venta actualizada. El stock no cambia: usa "Devolver al stock" si también necesitas ajustarlo.')},
   undosale:id=>{const s=state.sales.find(x=>x.id===id);if(!s)return;const p=prod(s.pid);
     if(p){let v=p.variants.find(x=>x.id===s.vid);
       if(v){if(!Array.isArray(v.lots))v.lots=[];let lot=v.lots.find(l=>l.id===s.lotId);
-        if(!lot){lot={id:s.lotId||uid(),cost:s.cost,qty:0};v.lots.push(lot)}
+        if(!lot){lot={id:s.lotId||uid(),cost:s.cost,costCur:s.cur||state.cur,qty:0};v.lots.push(lot)}
         lot.qty+=s.qty;v.qty=sum(v.lots,l=>l.qty);
-      }else p.variants.push({id:uid(),size:s.variant==='Único'?'':s.variant,color:'',qty:s.qty,lots:[{id:uid(),cost:s.cost,qty:s.qty}]})}
+      }else p.variants.push({id:uid(),size:s.variant==='Único'?'':s.variant,color:'',qty:s.qty,lots:[{id:uid(),cost:s.cost,costCur:s.cur||state.cur,qty:s.qty}]})}
     state.sales=state.sales.filter(x=>x.id!==id);save();closeSheet();render();toast(p?'Venta anulada y stock restaurado':'Venta anulada');
     pullSale(id)},
   theme:id=>{state.theme=id;save();applyTheme();render()},
   cur:async id=>{
     if(id===state.cur)return;
-    toast('Obteniendo la tasa de cambio para convertir…');
-    const rate=await fetchRate();
-    if(!rate){toast('No se pudo obtener la tasa de cambio (revisa tu conexión y que Wallet tenga la tasa publicada). No se cambió la moneda.');render();return}
-    const factor=(state.cur==='CUP'&&id==='USD')?(1/rate):(state.cur==='USD'&&id==='CUP')?rate:1;
-    if(factor!==1){
-      state.products.forEach(p=>{
-        p.cost=round2(p.cost*factor);p.price=round2(p.price*factor);
-        (p.variants||[]).forEach(v=>(v.lots||[]).forEach(l=>l.cost=round2(l.cost*factor)));
-      });
-      state.sales.forEach(s=>{s.price=round2(s.price*factor);s.cost=round2(s.cost*factor)});
-    }
-    state.cur=id;save();render();syncStoreMeta();toast('Moneda cambiada a '+id+' (valores convertidos con tasa 1 USD = '+fmt(rate)+' CUP)');
+    if(!RATE){toast('Obteniendo la tasa de cambio…');await refreshRate()}
+    if(!RATE){toast('Sin tasa de cambio todavía: conéctate a internet una vez para poder ver los precios en otra moneda.');render();return}
+    // No se convierte nada guardado: solo cambia la moneda en que se muestran los precios
+    state.cur=id;save();render();syncStoreMeta();refreshRate();
+    toast(`Mostrando en ${id} (1 USD = ${fmt(RATE)} CUP). Cada precio conserva el valor que escribiste.`);
   },
   editstore:()=>openSheet(`<h3>Datos de la tienda</h3><p class="muted">El nombre y la foto aparecen en tu pantalla de inicio y en Configuración.</p>
     <div class="photorow"><button class="photo" data-act="storephoto">${state.storeImg?`<img src="${state.storeImg}" alt="">`:`<div>${ic('camera')}<br>Foto</div>`}</button>
@@ -983,7 +1023,7 @@ const ACT={
     if(!avail.length)return toast('No hay productos disponibles para compartir');
     const hoy=new Date(),fecha=String(hoy.getDate()).padStart(2,'0')+'/'+String(hoy.getMonth()+1).padStart(2,'0')+'/'+hoy.getFullYear();
     let text=`${state.store}: Productos Disponibles\n`;
-    avail.forEach(p=>{text+=`· ${p.name} – ${stock(p)} disp. – ${fmt(p.price)} ${state.cur}\n`});
+    avail.forEach(p=>{text+=`· ${p.name} – ${stock(p)} disp. – ${fmt(pPrice(p))} ${state.cur}\n`});
     text+=`Actualizado: ${fecha}`;
     try{if(navigator.share){await navigator.share({text,title:state.store});return}}catch(e){}
     try{window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank')}catch(e){location.href='https://wa.me/?text='+encodeURIComponent(text)}
@@ -1028,7 +1068,7 @@ document.addEventListener('input',e=>{
     return;
   }
   if(!ov)return;const f=el.dataset.f;if(!f)return;
-  if(ov.type==='form'){if(f==='v')draft.variants[+el.dataset.i][el.dataset.k]=el.value;else{draft[f]=el.value;if(f==='cost'||f==='price')margin()}}
+  if(ov.type==='form'){if(f==='v')draft.variants[+el.dataset.i][el.dataset.k]=el.value;else if(f==='lg')draft.lotGroups[+el.dataset.i].cost=el.value;else{draft[f]=el.value;if(f==='cost'||f==='price')margin()}}
   else if(ov.type==='detail'&&f==='price'){ov.price=el.value;sellDom()}
   else if(ov.type==='detail'&&f==='sdate'){ov.sdate=el.value}
 });
@@ -1057,9 +1097,9 @@ async function pushSale(s){
       store_id:state.storeId,
       external_id:s.id,
       created_at:s.date,
-      total:Math.round(s.qty*s.price*100)/100,
+      total:round2(s.qty*sPrice(s)),
       payment_method:'Efectivo',
-      items:[{name:s.name,variant:s.variant,qty:s.qty,price:s.price,cost:s.cost}]
+      items:[{name:s.name,variant:s.variant,qty:s.qty,price:round2(sPrice(s)),cost:round2(sCost(s))}]
     });
   }catch(e){}
 }
@@ -1187,9 +1227,11 @@ try{
   }
 }catch(e){}
 
+if(fillSaleRates())save();
 applyTheme();render();
 if(!state.onboarded)showOnb();
 if(sb)ensureAuth();
+refreshRate();
 setTimeout(()=>checkUpdate(true),2500);
 })();
 </script>
