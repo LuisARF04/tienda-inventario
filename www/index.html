@@ -122,6 +122,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #lb.on{display:flex}
 #lb img{max-width:92%;max-height:92%;border-radius:20px;object-fit:contain}
 .daysep{font-size:12px;font-weight:700;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;letter-spacing:.06em}
+.stav,.mrow .stav{width:36px;height:36px;border-radius:9px;overflow:hidden;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:15px}
+.stav img{width:100%;height:100%;object-fit:cover;display:block}
 .lotrow{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
 .lotlbl{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
 .lotchip{padding:9px 14px;border-radius:7px;background:var(--tile);font-weight:600;font-size:13px;border:1px solid var(--line);text-align:left}
@@ -382,6 +384,13 @@ const formatId=id=>id?id.slice(0,4)+' '+id.slice(4):'';
 const REG_KEY='inv_stores_v1',ACTIVE_KEY='inv_active_store';
 const storageKeyFor=id=>id==='default'?KEY:KEY+'__'+id;
 function loadRegistry(){try{const r=JSON.parse(localStorage.getItem(REG_KEY));if(Array.isArray(r)&&r.length)return r}catch(e){}return [{id:'default',name:'Mi tienda'}]}
+// Foto de cada tienda para la lista "Tus tiendas" (la activa sale de state; las demás se leen una vez)
+const storeImgCache={};
+function storeImgOf(id){
+  if(id===activeId)return state.storeImg||'';
+  if(!(id in storeImgCache)){try{const d=JSON.parse(localStorage.getItem(storageKeyFor(id))||'{}');storeImgCache[id]=d.storeImg||''}catch(e){storeImgCache[id]=''}}
+  return storeImgCache[id];
+}
 function saveRegistry(r){try{localStorage.setItem(REG_KEY,JSON.stringify(r))}catch(e){}}
 let registry=loadRegistry();
 let activeId=localStorage.getItem(ACTIVE_KEY)||'default';
@@ -397,11 +406,13 @@ function save(){try{localStorage.setItem(storageKeyFor(activeId),JSON.stringify(
 function renameActiveStore(n){const entry=registry.find(r=>r.id===activeId);if(entry){entry.name=n;saveRegistry(registry)}}
 function switchToStore(id){
   if(id===activeId){closeSheet();return}
+  storeImgCache[activeId]=state.storeImg||'';
   activeId=id;localStorage.setItem(ACTIVE_KEY,id);
   state=load(id);migrateLots();if(fillSaleRates())save();ui.tab='home';closeSheet();applyTheme();render();
 }
 function createStore(name){
   const id=uid();registry.push({id,name});saveRegistry(registry);
+  storeImgCache[activeId]=state.storeImg||'';
   activeId=id;localStorage.setItem(ACTIVE_KEY,id);
   state=blank();state.store=name;state.onboarded=true;save();
   ui.tab='home';closeSheet();render();
@@ -1013,7 +1024,7 @@ const ACT={
   savestore:()=>{const n=$('#sn').value.trim();if(!n)return toast('Escribe un nombre');state.store=n;save();renameActiveStore(n);closeSheet();render();syncStoreMeta()},
   switchstore:()=>{
     openSheet(`<h3>Tus tiendas</h3><p class="muted">Cambia entre tus tiendas o crea una nueva. Cada tienda guarda sus productos y ventas por separado en este teléfono, con su propio ID para vincular a Wallet.</p>
-      ${registry.map(r=>`<button class="mrow" data-act="gostore" data-id="${r.id}">${ic('store')}<span>${esc(r.name)}</span>${r.id===activeId?ic('chev'):''}</button>`).join('')}
+      ${registry.map(r=>{const img=storeImgOf(r.id);return `<button class="mrow" data-act="gostore" data-id="${r.id}"><span class="stav">${img?`<img src="${img}" alt="">`:esc(((r.name||'T').trim()[0]||'T').toUpperCase())}</span><span>${esc(r.name)}</span>${r.id===activeId?ic('chev'):''}</button>`}).join('')}
       <div class="field" style="margin-top:16px"><label>Nombre de la nueva tienda</label><input class="inp" id="newstorename" placeholder="Ej. Tienda 2" autocomplete="off"></div>
       <button class="btn full" data-act="donewstore">Crear nueva tienda</button>`)},
   gostore:id=>switchToStore(id),
