@@ -26,11 +26,21 @@ public class PageReaderPlugin extends Plugin {
     private static final String EXTRACTOR =
         "(function(){try{" +
         "var g=function(sel){var e=document.querySelector(sel);return e?(e.content||e.getAttribute('content')||'').trim():''};" +
+        // Convierte un valor con unidad (kg, g, lb, oz...) a libras.
+        "var aLb=function(v,u){u=String(u||'').toLowerCase();" +
+        "if(/^(kgm|kg|kilogram)/.test(u))return v*2.20462;" +
+        "if(/^(grm|gram|gr|g)$/.test(u))return v/453.592;" +
+        "if(/^(lbr|lb|libra|pound)/.test(u))return v;" +
+        "if(/^(onz|oz|ounce|onza)/.test(u))return v/16;return 0};" +
+        "var pesoDeProp=function(nombre,valor){if(!/peso|weight/i.test(nombre))return 0;" +
+        "var m=String(valor).match(/([\\d.,]+)\\s*(kg|kilogram\\w*|g|gram\\w*|gr|lb|libras?|pound\\w*|oz|onzas?|ounce\\w*)/i);" +
+        "if(!m)return 0;return aLb(parseFloat(m[1].replace(',','.')),m[2])};" +
         "var o={};" +
         "o.name=g('meta[property=\"og:title\"]')||g('meta[name=\"twitter:title\"]')||'';" +
         "o.image=g('meta[property=\"og:image\"]')||g('meta[name=\"twitter:image\"]')||'';" +
         "o.price=g('meta[property=\"product:price:amount\"]')||g('meta[property=\"og:price:amount\"]')||'';" +
         "o.currency=g('meta[property=\"product:price:currency\"]')||'';" +
+        "o.pesoLb=0;" +
         "try{var ss=document.querySelectorAll('script[type=\"application/ld+json\"]');" +
         "for(var i=0;i<ss.length;i++){var d=JSON.parse(ss[i].textContent);" +
         "var arr=Array.isArray(d)?d:(d['@graph']||[d]);" +
@@ -40,11 +50,22 @@ public class PageReaderPlugin extends Plugin {
         "if(!o.image&&p.image)o.image=String(Array.isArray(p.image)?p.image[0]:(p.image.url||p.image));" +
         "var of=Array.isArray(p.offers)?p.offers[0]:p.offers;" +
         "if(of){if(!o.price&&of.price!=null)o.price=String(of.price);" +
-        "if(!o.currency&&of.priceCurrency)o.currency=String(of.priceCurrency)}}}}}catch(e){}" +
+        "if(!o.currency&&of.priceCurrency)o.currency=String(of.priceCurrency)}" +
+        "if(p.weight){if(typeof p.weight==='object'){var v=parseFloat(p.weight.value);" +
+        "if(v)o.pesoLb=aLb(v,p.weight.unitCode||p.weight.unitText||'')}" +
+        "else o.pesoLb=pesoDeProp('weight',String(p.weight))}" +
+        "var props=Array.isArray(p.additionalProperty)?p.additionalProperty:[];" +
+        "for(var k=0;k<props.length;k++){var pr=props[k];if(!pr||!pr.name)continue;" +
+        "var lb=pesoDeProp(String(pr.name),String(pr.value==null?'':pr.value));" +
+        "if(lb>0&&!o.pesoLb)o.pesoLb=lb}}}}}catch(e){}" +
         "if(!o.name){var h=document.querySelector('h1');if(h)o.name=h.innerText.trim().slice(0,200)}" +
         "if(!o.price){var m=(document.body.innerText||'').match(/(?:US\\s*\\$|\\$|USD\\s*)\\s*([0-9]+(?:[.,][0-9]{1,2})?)/);" +
         "if(m){o.price=m[1];o.currency=o.currency||'USD'}}" +
         "if(!o.image){var im=document.querySelector('img[src^=\"http\"]');if(im)o.image=im.src}" +
+        // Sin peso estructurado: se manda un trozo del texto de la página
+        // para que la app busque ahí un peso mencionado (igual que hace
+        // con los resultados de búsqueda en la web).
+        "if(!o.pesoLb)o.textoProducto=(document.body.innerText||'').slice(0,4000);" +
         "o.titulo=document.title||'';o.url=location.href;" +
         "return JSON.stringify(o)}catch(e){return JSON.stringify({error:String(e)})}})()";
 

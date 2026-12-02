@@ -681,7 +681,8 @@ async function pedirAlServidor(url){
       headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
     const d=await r.json();
     if(!d||d.bloqueado||(!d.name&&!d.price))return null;
-    return {name:d.name||'',price:+d.price||0,currency:d.currency||'',img:d.imagen||'',via:'servidor'};
+    return {name:d.name||'',price:+d.price||0,currency:d.currency||'',img:d.imagen||'',via:'servidor',
+      pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||''};
   }catch(e){return null}finally{clearTimeout(t)}
 }
 async function pedirAlNavegador(url){
@@ -692,7 +693,8 @@ async function pedirAlNavegador(url){
     if(!d||(!d.name&&!d.price))return null;
     let img='';
     if(d.image){const s=await pedirFoto(d.image);img=s||''}
-    return {name:d.name||'',price:num(d.price),currency:d.currency||'',img,via:'navegador interno'};
+    return {name:d.name||'',price:num(d.price),currency:d.currency||'',img,via:'navegador interno',
+      pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||''};
   }catch(e){return null}
 }
 async function pedirFoto(src){
@@ -736,6 +738,8 @@ async function traerDeEnlace(texto){
         if(!d.price&&d2.price)d.price=d2.price;
         if(!d.img&&d2.img)d.img=d2.img;
         if(!d.currency&&d2.currency)d.currency=d2.currency;
+        if(!d.pesoLb&&d2.pesoLb)d.pesoLb=d2.pesoLb;
+        if(!d.textoProducto&&d2.textoProducto)d.textoProducto=d2.textoProducto;
       }
     }
   }
@@ -747,9 +751,26 @@ async function traerDeEnlace(texto){
   if(d.name)CA.nombre=d.name;
   if(d.price>0)CA.precio=String(round2(d.price));
   if(d.img){const f=await aCuadrado(d.img);if(f)CA.img=f}
+  // Peso: si la propia ficha del producto lo publica, mejor que cualquier
+  // tabla o búsqueda; si no, se intenta sacar uno del texto de la página.
+  let pesoFuente='';
+  if(d.pesoLb>0){
+    CA.peso=String(d.pesoLb);
+    CA.pfuente='enlace';CA.pdetalle=`${fmt(d.pesoLb)} lb · peso publicado por ${TIENDA_DE(url)}`;
+    pesoFuente='el peso';
+  }else if(d.textoProducto){
+    const pesos=extraerPesos(d.textoProducto);
+    if(pesos.length){
+      const lb=r2(mediana(pesos));
+      CA.peso=String(lb);
+      CA.pfuente='enlace';CA.pdetalle=`${fmt(lb)} lb · estimado del texto de ${TIENDA_DE(url)}`;
+      pesoFuente='un peso aproximado';
+    }
+  }
   const avisos=[];
   if(!d.price)avisos.push('no trajo el precio');
   if(!CA.img)avisos.push('no trajo la foto');
+  if(pesoFuente)avisos.push(`se tomó ${pesoFuente} de la página (revísalo)`);
   if(d.currency&&d.currency!=='USD')avisos.push(`el precio venía en ${d.currency}`);
   CA.enlaceEstado=`Leído de ${TIENDA_DE(url)} (${vias.join(' + ')||'sin datos'})${avisos.length?' · '+avisos.join(', '):''}. Revisa el precio: el tuyo puede cambiar por cupones.`;
   render();
