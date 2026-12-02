@@ -35,8 +35,9 @@ h2,h3,p{margin:0}
 .sheet::-webkit-scrollbar{display:none}
 .tabbar{position:absolute;left:16px;right:92px;bottom:calc(14px + env(safe-area-inset-bottom));height:66px;display:flex;align-items:stretch;gap:2px;padding:6px;background:var(--sheet);border:1px solid var(--line);border-radius:999px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 .tb-ind{position:absolute;top:6px;bottom:6px;left:0;width:0;border-radius:999px;background:var(--accent-soft);transition:transform .25s cubic-bezier(.2,.8,.2,1),width .25s cubic-bezier(.2,.8,.2,1);z-index:0}
-.tb{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0 2px;color:var(--muted);font-size:10.5px;font-weight:600;transition:color .2s;text-align:center;line-height:1.15}
+.tb{position:relative;z-index:1;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0 1px;color:var(--muted);font-size:9px;letter-spacing:-.01em;font-weight:600;transition:color .2s;text-align:center;line-height:1.15}
 .tb.on{color:var(--accent)}
+.tb span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .updbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
 .updbar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .2s}
 .tb.upd::after{content:'';position:absolute;top:7px;left:calc(50% + 7px);width:8px;height:8px;border-radius:50%;background:var(--bad);border:2px solid var(--sheet)}
@@ -359,6 +360,7 @@ const P={
  camera:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
  down:'<path d="M12 3v12M7 11l5 5 5-5M4 21h16"/>',
  up:'<path d="M12 17V5M7 9l5-5 5 5M4 21h16"/>',
+ calc:'<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h8"/>',
  sparkle:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
  palette:'<path d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.7 0-1.2-1-1.3-1-2.4 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3z"/>',
  tag:'<path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
@@ -523,12 +525,185 @@ function demo(){
   state.sales.sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+
+/* =========================================================
+   CALCULADORA DE IMPORTACIÓN
+   Precio → descuento → impuesto → peso en libras → costo por peso.
+   El precio de la libra, el impuesto y los pesos guardados se configuran
+   en Configuración → Calculadora. La tasa sale de la del día (elToque).
+   ========================================================= */
+const CALC_DEF={libra:4,imp:7,rateMode:'auto',rate:0,pesos:[],hist:[]};
+function calcCfg(){if(!state.calc)state.calc=JSON.parse(JSON.stringify(CALC_DEF));
+  for(const k in CALC_DEF)if(state.calc[k]===undefined)state.calc[k]=JSON.parse(JSON.stringify(CALC_DEF[k]));
+  return state.calc}
+const calcRate=()=>{const c=calcCfg();return c.rateMode==='fija'?(+c.rate||0):RATE};
+const PESO_DEF=2.0;
+const VACIAS=new Set(['de','del','la','el','los','las','un','una','unos','unas','para','con','sin','y','o','en','a','por','numero','talla','size','pack','set','nuevo','nueva']);
+const norma=t=>String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+function raizP(w){if(w.length>5&&w.endsWith('es'))return w.slice(0,-2);if(w.length>3&&w.endsWith('s'))return w.slice(0,-1);return w}
+const clavesDe=t=>norma(t).split(/[^a-z0-9]+/).filter(w=>w&&!VACIAS.has(w)).map(raizP);
+const TABLA_PESOS = {
+  // Calzado y ropa
+  "zapato": 2.2, "tenis": 2.0, "zapatilla": 2.0, "bota": 3.0, "sandalia": 0.9, "chancleta": 0.6,
+  "camisa": 0.5, "camiseta": 0.4, "pantalon": 1.3, "jeans": 1.6, "short": 0.6, "vestido": 0.9,
+  "chaqueta": 2.0, "abrigo": 3.0, "sudadera": 1.4, "medias": 0.2, "ropa interior": 0.2,
+  "gorra": 0.3, "mochila": 2.0, "cartera": 1.5, "bolso": 1.5, "maleta": 9.0, "cinturon": 0.5,
+  // Electrónica
+  "celular": 0.45, "telefono": 0.45, "smartphone": 0.45, "iphone": 0.45, "tablet": 1.1, "laptop": 4.0,
+  "computadora portatil": 4.0, "computadora": 15.0, "monitor": 10.0, "televisor": 25.0, "tv": 25.0,
+  "audifonos": 0.6, "auriculares": 0.6, "bocina": 2.0, "bocina bluetooth": 1.5, "altavoz": 2.0,
+  "cargador": 0.4, "cargador portatil": 0.5, "power bank": 0.9, "teclado": 2.0, "mouse": 0.25, "raton": 0.25,
+  "camara": 1.5, "consola": 8.0, "smartwatch": 0.15, "reloj": 0.3, "router": 1.0, "impresora": 15.0,
+  "linterna": 0.5, "lampara recargable": 1.0,
+  // Ventiladores (varían mucho según el tipo)
+  "ventilador": 6.0,
+  "ventilador recargable": 3.0, "ventilador portatil": 1.5, "ventilador de mano": 0.5,
+  "ventilador de cuello": 0.7, "mini ventilador": 0.6, "ventilador usb": 0.6,
+  "ventilador de mesa": 4.0, "ventilador de pie": 10.0, "ventilador de techo": 12.0,
+  "ventilador de torre": 10.0, "ventilador de camping": 2.5, "ventilador con bateria": 3.0,
+  // Hogar y cocina
+  "licuadora": 8.0, "microondas": 30.0, "olla": 4.0, "sarten": 2.5, "cafetera": 6.0, "plancha": 3.0,
+  "hervidor": 2.5, "freidora de aire": 12.0, "arrocera": 6.0, "batidora": 5.0, "tostadora": 4.0,
+  "secador de pelo": 1.5, "plancha de pelo": 1.0, "afeitadora": 0.5, "termo": 1.5, "botella": 0.8,
+  "aire acondicionado": 60.0, "refrigerador": 150.0, "lavadora": 130.0,
+  "sabana": 2.5, "toalla": 1.5, "almohada": 2.0, "colchon": 50.0, "lampara": 3.5,
+  // Gimnasio y deporte
+  "mancuerna": 10.0, "pesa": 10.0, "barra": 45.0, "disco": 25.0, "kettlebell": 35.0,
+  "banda elastica": 0.5, "colchoneta": 2.5, "guantes de gimnasio": 0.4, "balon": 1.4, "pelota": 1.0,
+  "bicicleta": 30.0, "cuerda de saltar": 0.5, "banco de ejercicios": 35.0,
+  // Otros
+  "libro": 1.2, "juguete": 1.0, "muneca": 1.0, "perfume": 0.8, "crema": 0.5, "shampoo": 1.1,
+  "herramienta": 3.0, "taladro": 4.5, "bateria": 30.0, "neumatico": 25.0, "silla": 12.0, "mesa": 30.0
+};
+const ENTRADAS=Object.entries(TABLA_PESOS).map(([clave,peso])=>({clave,peso,palabras:clavesDe(clave)}));
+const r2=n=>Math.round(n*100)/100;
+function aLibras(v,u){u=u.toLowerCase();
+  if(/^(kg|kilo|kilos|kilogramo|kilogramos)$/.test(u))return v*2.20462;
+  if(/^(g|gr|gramo|gramos)$/.test(u))return v/453.592;
+  if(/^(lb|lbs|libra|libras)$/.test(u))return v;
+  if(/^(oz|onza|onzas)$/.test(u))return v/16;
+  return NaN}
+function parseNum(s){if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return parseFloat(s.replace(',','.'))}
+function extraerPesos(texto){
+  const U='kilogramos?|kilos?|kg|gramos?|gr|g|libras?|lbs?|onzas?|oz',N='\\d+(?:[.,]\\d+)*';
+  const reR=new RegExp(`(${N})\\s*(?:-|–|—|a|y|to)\\s*(${N})\\s*(${U})\\b`,'gi'),reS=new RegExp(`(${N})\\s*(${U})\\b`,'gi');
+  const out=[],ok=lb=>Number.isFinite(lb)&&lb>=0.02&&lb<=1000;
+  let t=String(texto).replace(reR,(_,a,b,u)=>{const lb=aLibras((parseNum(a)+parseNum(b))/2,u);if(ok(lb))out.push(lb);return ' '});
+  t.replace(reS,(_,n,u)=>{const lb=aLibras(parseNum(n),u);if(ok(lb))out.push(lb);return ' '});
+  return out}
+function pesosRelevantes(texto,claves){
+  const nec=Math.min(2,claves.length),habla=/\b(peso|pesa|pesan|pesado|weight|weighs|weigh|wt)\b/i,out=[];
+  for(const o of String(texto).split(/(?<=[.!?])\s+|\n+/)){
+    if(!habla.test(o))continue;
+    const pal=new Set(clavesDe(o));
+    if(claves.filter(c=>pal.has(c)).length<nec)continue;
+    out.push(...extraerPesos(o))}
+  return out}
+const mediana=a=>{const s=[...a].sort((x,y)=>x-y),m=Math.floor(s.length/2);return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const sinHTML=s=>(s||'').replace(/<[^>]+>/g,' ').replace(/&quot;/g,'"').replace(/&amp;/g,'&');
+async function getTO(url,tipo){const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
+  try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw 0;return tipo==='texto'?await r.text():await r.json()}finally{clearTimeout(t)}}
+// Pesos que tú mismo guardaste (Configuración → Calculadora): mandan sobre todo lo demás
+function pesoGuardado(texto){
+  const lista=calcCfg().pesos;if(!lista.length)return null;
+  const cl=s=>clavesDe(s).slice().sort().join(' '),ct=cl(texto);
+  if(ct){const ex=lista.find(p=>cl(p.nombre)===ct);if(ex)return ex}
+  const t=new Set(clavesDe(texto));if(!t.size)return null;
+  let mejor=null;
+  for(const p of lista){const pk=clavesDe(p.nombre);if(pk.length&&pk.every(w=>t.has(w))&&(!mejor||pk.length>mejor.n))mejor={p,n:pk.length}}
+  return mejor?mejor.p:null}
+function pesoDeTabla(texto){
+  const pal=new Set(clavesDe(texto));let mejores=[],max=0;
+  for(const e of ENTRADAS){if(!e.palabras.length||!e.palabras.every(w=>pal.has(w)))continue;
+    if(e.palabras.length>max){max=e.palabras.length;mejores=[e]}else if(e.palabras.length===max)mejores.push(e)}
+  if(!mejores.length)return {lb:PESO_DEF,fuente:'tabla',coincide:false,detalle:'valor genérico de la tabla'};
+  return {lb:r2(mejores.reduce((s,e)=>s+e.peso,0)/mejores.length),fuente:'tabla',coincide:true,detalle:`tabla interna (“${mejores.map(e=>e.clave).join(' / ')}”)`}}
+async function buscarPeso(texto){
+  const g=pesoGuardado(texto);
+  if(g)return {lb:+g.libras,fuente:'guardado',detalle:`peso guardado de “${g.nombre}”`};
+  const claves=clavesDe(texto),ref=pesoDeTabla(texto);
+  const coherente=lb=>!ref.coincide||(lb>=ref.lb/4&&lb<=ref.lb*4);
+  const fuentes=[
+    {n:'DuckDuckGo',f:()=>ddg(`${texto} peso`)},
+    {n:'resultados web',f:()=>webProxy(`${texto} peso especificaciones kg`)},
+    {n:'resultados web (en)',f:()=>webProxy(`${texto} weight lbs specifications`)},
+    {n:'Wikipedia',f:()=>wiki(`${texto} peso`,'es')},
+    {n:'Wikipedia (en)',f:()=>wiki(`${texto} weight`,'en')}];
+  const res=await new Promise(resolve=>{
+    let pend=fuentes.length;
+    fuentes.forEach(async s=>{
+      try{const c=await s.f(),p=pesosRelevantes(c||'',claves);
+        if(p.length){const lb=r2(mediana(p));if(coherente(lb))resolve({lb,fuente:'web',detalle:`estimado desde ${s.n}`})}
+      }catch(e){}finally{if(--pend===0)resolve(null)}})});
+  return res||{lb:ref.lb,fuente:'tabla',detalle:ref.detalle}}
+async function ddg(q){const d=await getTO('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q='+encodeURIComponent(q));
+  const p=[d.AbstractText,d.Answer,d.Definition];(d.RelatedTopics||[]).forEach(t=>p.push(t.Text));return p.filter(Boolean).join('\n')}
+async function wiki(q,idi){const d=await getTO(`https://${idi}.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=8&srsearch=`+encodeURIComponent(q));
+  return ((d.query&&d.query.search)||[]).map(r=>sinHTML(r.snippet)).join('\n')}
+async function webProxy(q){const h=await getTO('https://api.allorigins.win/raw?url='+encodeURIComponent('https://html.duckduckgo.com/html/?q='+encodeURIComponent(q)),'texto');
+  return sinHTML(h.replace(/<(script|style)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,'\n'))}
+
+/* ---------- pantalla de la calculadora ---------- */
+let CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:''};
+function calcHTML(){
+  const c=calcCfg(),R=calcRate();
+  return `<div class="top"><div class="title" style="flex:1;text-align:left">Calculadora</div>
+      <button class="circ" data-act="calcset" aria-label="Ajustes de la calculadora">${ic('coin')}</button></div>
+    <p class="muted" style="font-size:13px;margin:-6px 0 18px">Costo real de un artículo importado: precio, descuento, ${fmt(c.imp)} % de impuesto y ${fmt(c.libra)} USD por libra.</p>
+    <div class="field"><label>Nombre del artículo</label><input class="inp" id="ca-nombre" placeholder="Ej.: ventilador recargable" value="${esc(CA.nombre)}" autocomplete="off"></div>
+    <div class="field"><label>Precio en USD</label><input class="inp" id="ca-precio" inputmode="decimal" placeholder="0.00" value="${esc(CA.precio)}"></div>
+    <div class="field"><label>Descuento (%) · opcional</label><input class="inp" id="ca-desc" inputmode="decimal" placeholder="0" value="${esc(CA.desc)}"></div>
+    <div class="field"><label>Peso en libras · si lo dejas vacío, se busca</label>
+      <div style="display:flex;gap:8px;align-items:stretch">
+        <input class="inp" id="ca-peso" inputmode="decimal" placeholder="0.0" value="${esc(CA.peso)}" style="flex:1">
+        <button class="btn ghost" data-act="cabuscar" style="flex:none;padding:0 18px">Buscar</button>
+      </div>
+      <div id="ca-est" class="muted" style="font-size:12.5px;margin-top:8px">${CA.pdetalle?esc(CA.pdetalle):''}</div></div>
+    <div class="btnrow"><button class="btn" data-act="cacalc">Calcular total</button><button class="btn ghost" data-act="caclear">Limpiar</button></div>
+    <div id="ca-res">${calcResHTML()}</div>
+    <div id="ca-hist">${calcHistHTML()}</div>
+    <p class="muted" style="font-size:12px;margin:22px 0 0;line-height:1.5">${R?`Tasa usada: 1 USD = ${fmt(R)} CUP${c.rateMode==='fija'?' (fija)':' (del día)'}.`:'Aún no hay tasa: el total en CUP aparecerá cuando la app consiga la del día.'}</p>`;
+}
+function calcResHTML(){
+  const d=CA.res;if(!d)return '';
+  const g=caGanancia();
+  return `<div class="sec"><h3>Resumen del cálculo</h3></div>
+    <div class="kv"><span>Precio original</span><b>${fmt(d.original)} USD</b></div>
+    ${d.pdesc?`<div class="kv"><span>Con ${fmt(d.pdesc)} % de descuento</span><b>${fmt(d.conDesc)} USD</b></div>`:''}
+    <div class="kv"><span>Impuesto (${fmt(d.imp)} %)</span><b>${fmt(d.impuesto)} USD</b></div>
+    <div class="kv"><span>Peso usado</span><b>${fmt(d.peso)} lb</b></div>
+    <div class="kv"><span>Costo por peso (${fmt(d.libra)} USD/lb)</span><b>${fmt(d.costoPeso)} USD</b></div>
+    <div class="hero" style="margin-top:16px"><div class="lab">Total final del producto</div>
+      <div class="big">${fmt(d.total)}<small>USD</small></div>
+      ${d.cup?`<div class="lab" style="opacity:.8">${fmt(d.total)} × ${fmt(d.rate)} = ${fmt(d.cup)} CUP</div>`:''}</div>
+    <div class="field" style="margin-top:16px"><label>Precio de venta en CUP · opcional</label>
+      <input class="inp" id="ca-venta" inputmode="decimal" placeholder="Ej.: 40000" value="${esc(CA.venta)}"></div>
+    <div class="kv" id="ca-ganrow" style="${g===null?'display:none':''}"><span>Ganancia por unidad</span><b id="ca-gan" style="color:var(--${g>=0?'good':'bad'})">${g===null?'':(g>=0?'+':'')+fmt(g)+' CUP'}</b></div>
+    <button class="btn full" data-act="caadd" style="margin-top:16px">Agregar a mis productos</button>
+    <button class="btn ghost full" data-act="casavepeso" style="margin-top:8px">Guardar el peso de “${esc(CA.nombre)}”</button>`;
+}
+function calcHistHTML(){const h=calcCfg().hist;
+  return h.length?`<div class="sec"><h3>Últimos cálculos</h3><button data-act="cahistclear">Borrar</button></div>
+    ${h.slice(0,8).map(x=>`<div class="kv"><span>${esc(x.nombre)}</span><b>${fmt(x.total)} USD${x.cup?` · ${fmt(x.cup)} CUP`:''}</b></div>`).join('')}`:''}
+function caGanancia(){const d=CA.res;return (d&&d.cup&&String(CA.venta).trim())?r2(num(CA.venta)-d.cup):null}
+function caGanDom(){const row=$('#ca-ganrow'),b=$('#ca-gan');if(!row||!b)return;const g=caGanancia();
+  row.style.display=g===null?'none':'';if(g!==null){b.textContent=(g>=0?'+':'')+fmt(g)+' CUP';b.style.color='var(--'+(g>=0?'good':'bad')+')'}}
+function caRefrescaRes(){const e=$('#ca-res');if(e)e.innerHTML=calcResHTML()}
+function caEstado(t){const e=$('#ca-est');if(e)e.textContent=t}
+function calcular(d){
+  const c=calcCfg(),original=num(CA.precio),pdesc=num(CA.desc);
+  const conDesc=r2(original*(1-pdesc/100)),impuesto=r2(conDesc*(c.imp/100));
+  const conImp=r2(conDesc+impuesto),costoPeso=r2(d.peso*(+c.libra||0)),total=r2(conImp+costoPeso);
+  const rate=calcRate();
+  return {original,pdesc,conDesc,imp:+c.imp,impuesto,conImp,peso:d.peso,libra:+c.libra,costoPeso,total,rate,cup:rate?r2(total*rate):0};
+}
+
 /* ---------- vistas principales ---------- */
 function render(){
   const v=$('#view');
-  v.innerHTML=ui.tab==='home'?homeHTML():ui.tab==='inv'?invHTML():ui.tab==='sales'?salesHTML():moreHTML();
+  v.innerHTML=ui.tab==='home'?homeHTML():ui.tab==='inv'?invHTML():ui.tab==='sales'?salesHTML():ui.tab==='calc'?calcHTML():moreHTML();
   const prevInd=$('#tbInd'),prevStyle=prevInd?{w:prevInd.style.width,t:prevInd.style.transform}:null;
-  $('#tabs').innerHTML='<div class="tb-ind" id="tbInd"></div>'+[['home','Inicio','home'],['inv','Inventario','box'],['sales','Ventas','receipt'],['more','Configuración','grid']]
+  $('#tabs').innerHTML='<div class="tb-ind" id="tbInd"></div>'+[['home','Inicio','home'],['inv','Inventario','box'],['sales','Ventas','receipt'],['calc','Calcular','calc'],['more','Ajustes','grid']]
     .map(([k,l,i])=>`<button class="tb ${ui.tab===k?'on':''} ${k==='more'&&['available','ready'].includes(UPD.state)?'upd':''}" data-act="tab" data-id="${k}">${ic(i)}<span>${l}</span></button>`).join('');
   $('#fab').classList.add('on');
   $('#fab').innerHTML=ic('plus');
@@ -663,6 +838,7 @@ function moreHTML(){
     <div class="opt" id="updbox">${updBoxHTML()}</div>
     <button class="mrow" data-act="editstore">${ic('store')}<span>Datos de la tienda</span>${ic('chev')}</button>
     <button class="mrow" data-act="switchstore">${ic('store')}<span>Cambiar o crear tienda</span>${ic('chev')}</button>
+    <button class="mrow" data-act="calcset">${ic('calc')}<span>Calculadora</span>${ic('chev')}</button>
     <button class="mrow" data-act="sharelist">${ic('share')}<span>Compartir lista de disponibles</span>${ic('chev')}</button>
     <div class="opt"><div>${ic('tag')}<span>ID de tienda</span></div>
       ${state.storeId?`<div class="idbox"><b>${formatId(state.storeId)}</b><button class="lnk" data-act="copyid">Copiar</button></div>
@@ -680,12 +856,35 @@ function moreHTML(){
     <button class="mrow red" data-act="wipe">${ic('trash')}<span>Borrar todos los datos</span>${ic('chev')}</button>`;
 }
 
+let csDraft=null;
+/* ---------- ajustes de la calculadora (Configuración → Calculadora) ---------- */
+function calcSetHTML(){
+  const c=calcCfg(),d=csDraft;
+  return `<div class="screen"><div class="navhead"><button class="circ ghostw" data-act="csback" aria-label="Volver">${ic('back')}</button><h2>Calculadora</h2><span class="circ ph0"></span></div>
+    <div class="sheet inset">
+      <div class="field"><label>Precio de la libra (USD)</label><input class="inp" data-cs="libra" inputmode="decimal" value="${esc(d.libra)}" placeholder="4"></div>
+      <div class="field"><label>Impuesto (%)</label><input class="inp" data-cs="imp" inputmode="decimal" value="${esc(d.imp)}" placeholder="7"></div>
+      <div class="opt"><div>${ic('coin')}<span>Tasa para el total en CUP</span></div>
+        <div class="seg">${[['auto','Del día'],['fija','Fija']].map(([k,l])=>`<button class="${d.rateMode===k?'on':''}" data-act="csmode" data-id="${k}">${l}</button>`).join('')}</div>
+        ${d.rateMode==='fija'?`<div class="field" style="margin:12px 0 0"><input class="inp" data-cs="rate" inputmode="decimal" value="${esc(d.rate)}" placeholder="Ej.: 970"></div>`
+          :`<p class="muted" style="font-size:12.5px;margin:10px 0 0">${RATE?`Se usa la del día: 1 USD = ${fmt(RATE)} CUP.`:'Aún no hay tasa del día guardada.'}</p>`}</div>
+      <div class="sec"><h3>Pesos guardados</h3><button data-act="csadd">Agregar</button></div>
+      <p class="muted" style="font-size:12.5px;margin:-6px 0 12px">Cuando calcules un artículo que esté aquí, se usa este peso en vez de buscarlo.</p>
+      ${d.pesos.length?d.pesos.map((p,i)=>`<div class="lotrow" style="display:flex;gap:8px;align-items:center">
+          <input class="inp" data-cs="pn" data-i="${i}" value="${esc(p.nombre)}" placeholder="Nombre" style="flex:1;background:var(--sheet)">
+          <input class="inp" data-cs="pl" data-i="${i}" value="${esc(p.libras)}" inputmode="decimal" placeholder="lb" style="width:78px;background:var(--sheet)">
+          <button class="circ ghostw" data-act="csdel" data-id="${i}" aria-label="Quitar">${ic('trash')}</button></div>`).join('')
+        :`<p class="muted" style="font-size:13px">Todavía no has guardado ninguno. Calcula un artículo y toca “Guardar el peso”.</p>`}
+    </div>
+    <div class="bbar"><button class="pill full" data-act="cssave">Guardar ajustes</button></div></div>`;
+}
+
 /* ---------- pantallas superpuestas ---------- */
 function openOv(){const o=$('#ov');o.classList.add('on','enter');renderOv()}
 function closeOv(){ov=null;draft=null;const o=$('#ov');o.classList.remove('on','enter');o.innerHTML='';render()}
 function renderOv(){
   const o=$('#ov'),sc=$('.sheet',o),y=sc?sc.scrollTop:0;
-  o.innerHTML=ov.type==='detail'?detailHTML():formHTML();
+  o.innerHTML=ov.type==='detail'?detailHTML():ov.type==='calcset'?calcSetHTML():formHTML();
   if(!o.innerHTML)return;
   const n=$('.sheet',o);if(n)n.scrollTop=y;
   if(ov.type==='detail')sellDom();
@@ -1063,6 +1262,64 @@ const ACT={
   import:()=>$('#imp').click(),
   demo:()=>ask('Cargar datos de ejemplo','Esto reemplaza lo que tienes ahora por productos y ventas de prueba.','Cargar',()=>{demo();migrateLots();save();render();toast('Datos de ejemplo cargados')}),
   wipe:()=>ask('¿Borrar todo?','Se eliminarán productos, ventas y ajustes de este dispositivo. No se puede deshacer.','Borrar todo',()=>{const s=state.store;state=blank();state.store=s;state.onboarded=true;save();applyTheme();render();toast('Datos borrados')},true),
+  // ---- calculadora ----
+  cabuscar:async()=>{
+    if(!CA.nombre.trim())return toast('Escribe primero el nombre del artículo');
+    if(CA.buscando)return;
+    CA.buscando=true;caEstado('Buscando el peso…');
+    try{const r=await buscarPeso(CA.nombre.trim());
+      CA.peso=String(r.lb);CA.pfuente=r.fuente;CA.pdetalle=`${fmt(r.lb)} lb · ${r.detalle}`;
+      const i=$('#ca-peso');if(i)i.value=CA.peso;caEstado(CA.pdetalle);
+    }catch(e){caEstado('No se pudo buscar el peso. Escríbelo a mano.')}
+    CA.buscando=false;
+  },
+  cacalc:async()=>{
+    if(!CA.nombre.trim())return toast('Escribe el nombre del artículo');
+    if(num(CA.precio)<=0)return toast('Escribe el precio en USD');
+    let peso=num(CA.peso);
+    if(!peso){await ACT.cabuscar();peso=num(CA.peso)}
+    if(!peso)return toast('No hay peso: escríbelo a mano');
+    if(!CA.pfuente)CA.pfuente='manual';
+    CA.res=calcular({peso});
+    const c=calcCfg();
+    c.hist.unshift({nombre:CA.nombre.trim(),total:CA.res.total,cup:CA.res.cup,at:Date.now()});
+    c.hist=c.hist.slice(0,20);save();
+    caRefrescaRes();
+    const hb=$('#ca-hist');if(hb)hb.innerHTML=calcHistHTML();
+    const r=$('#ca-res');if(r)r.scrollIntoView({behavior:'smooth',block:'start'});
+  },
+  caclear:()=>{CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:''};render()},
+  caadd:()=>{
+    const d=CA.res;if(!d)return;
+    draft=blankDraft();
+    draft.name=CA.nombre.trim();
+    draft.cost=String(d.total);draft.costCurr='USD';
+    if(String(CA.venta).trim()){draft.price=String(num(CA.venta));draft.priceCur='CUP'}
+    ov={type:'form'};openOv();margin();
+    toast('Completa las tallas y la cantidad');
+  },
+  casavepeso:()=>{
+    const n=CA.nombre.trim(),lb=num(CA.peso);
+    if(!n||!lb)return toast('Hace falta el nombre y el peso');
+    const c=calcCfg(),i=c.pesos.findIndex(x=>norma(x.nombre)===norma(n));
+    if(i>-1)c.pesos[i].libras=lb;else c.pesos.unshift({nombre:n,libras:lb});
+    save();toast(`Peso guardado: ${n}, ${fmt(lb)} lb`);
+  },
+  cahistclear:()=>ask('¿Borrar los últimos cálculos?','Solo se borra la lista; tus productos no cambian.','Borrar',()=>{calcCfg().hist=[];save();render();toast('Lista borrada')}),
+  calcset:()=>{const c=calcCfg();
+    csDraft={libra:String(c.libra),imp:String(c.imp),rateMode:c.rateMode,rate:String(c.rate||''),pesos:c.pesos.map(x=>({nombre:x.nombre,libras:String(x.libras)}))};
+    ov={type:'calcset'};openOv()},
+  csback:()=>closeOv(),
+  csmode:id=>{csDraft.rateMode=id;renderOv()},
+  csadd:()=>{csDraft.pesos.unshift({nombre:'',libras:''});renderOv()},
+  csdel:i=>{csDraft.pesos.splice(+i,1);renderOv()},
+  cssave:()=>{
+    const c=calcCfg(),d=csDraft;
+    c.libra=num(d.libra)||4;c.imp=num(d.imp);c.rateMode=d.rateMode;c.rate=num(d.rate);
+    if(c.rateMode==='fija'&&!c.rate)return toast('Escribe la tasa fija o elige “Del día”');
+    c.pesos=d.pesos.map(x=>({nombre:x.nombre.trim(),libras:num(x.libras)})).filter(x=>x.nombre&&x.libras>0);
+    save();closeOv();toast('Ajustes de la calculadora guardados');
+  },
   confirm:()=>{closeSheet();confirmCb&&confirmCb()},
   sheetclose:()=>closeSheet(),
   start:()=>{state.store=$('#onbname').value.trim()||'Mi tienda';state.storeImg=onbImg;state.onboarded=true;save();renameActiveStore(state.store);$('#onb').classList.remove('on');render()},
@@ -1082,6 +1339,12 @@ document.addEventListener('input',e=>{
     const pf=$('#es-prof');if(pf){const prof=q*(pr-c);pf.textContent=sgn(prof)+' '+state.cur;pf.style.color=prof>=0?'var(--good)':'var(--bad)'}
     return;
   }
+  if(el.id&&el.id.indexOf('ca-')===0){const k=el.id.slice(3);
+    if(k==='venta'){CA.venta=el.value;caGanDom()}else{CA[k]=el.value;if(k==='peso'){CA.pfuente='manual';CA.pdetalle=''}}
+    return}
+  if(el.dataset.cs&&csDraft){const k=el.dataset.cs,i=+el.dataset.i;
+    if(k==='pn')csDraft.pesos[i].nombre=el.value;else if(k==='pl')csDraft.pesos[i].libras=el.value;else csDraft[k]=el.value;
+    return}
   if(!ov)return;const f=el.dataset.f;if(!f)return;
   if(ov.type==='form'){if(f==='v')draft.variants[+el.dataset.i][el.dataset.k]=el.value;else if(f==='lg')draft.lotGroups[+el.dataset.i].cost=el.value;else{draft[f]=el.value;if(f==='cost'||f==='price')margin()}}
   else if(ov.type==='detail'&&f==='price'){ov.price=el.value;sellDom()}
