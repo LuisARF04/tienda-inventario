@@ -643,13 +643,112 @@ async function wiki(q,idi){const d=await getTO(`https://${idi}.wikipedia.org/w/a
 async function webProxy(q){const h=await getTO('https://api.allorigins.win/raw?url='+encodeURIComponent('https://html.duckduckgo.com/html/?q='+encodeURIComponent(q)),'texto');
   return sinHTML(h.replace(/<(script|style)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,'\n'))}
 
+/* ---------- traer un producto desde el enlace de una tienda ----------
+   Tres intentos en cadena: el nombre sale del texto compartido, el servidor
+   lee la página y, si la tienda lo bloquea, la app la abre por dentro en un
+   navegador invisible. Lo que no se consiga se escribe a mano. */
+const LINK_FN='https://xbkscrcuktmeydotcxxj.supabase.co/functions/v1/link-info';
+const TIENDA_DE=u=>{const m=String(u).match(/^https?:\/\/([^/]+)/);if(!m)return '';
+  const h=m[1].replace(/^www\./,'').toLowerCase();
+  for(const [d,n] of [['temu','Temu'],['shein','Shein'],['aliexpress','AliExpress'],['amazon','Amazon'],['amzn','Amazon'],['ebay','eBay'],['walmart','Walmart'],['alibaba','Alibaba']])
+    if(h.includes(d))return n;
+  return h.split('.')[0]};
+const urlDe=t=>(String(t).match(/https?:\/\/[^\s"'<>]+/)||[''])[0];
+// Temu y compañía comparten algo como "Mira esto: <nombre> https://..."
+function nombreDelTexto(t){
+  const sin=String(t).replace(/https?:\/\/\S+/g,' ');
+  const lineas=sin.split(/[\n\r]+/).map(x=>x.trim()).filter(Boolean)
+    .filter(x=>!/^(mira|checa|échale|echale|look|check|descarga|download|¡?mira)\b/i.test(x)||x.length>40);
+  const cand=lineas.sort((a,b)=>b.length-a.length)[0]||'';
+  return cand.replace(/^["“”'¡!\s-]+|["“”'\s]+$/g,'').slice(0,120);
+}
+// Deja la foto igual que las que toma la app: cuadrada, 480 px, jpeg
+function aCuadrado(dataUrl){return new Promise(res=>{
+  const im=new Image();
+  im.onload=()=>{try{
+    const OUT=480,lado=Math.min(im.naturalWidth,im.naturalHeight);
+    const c=document.createElement('canvas');c.width=OUT;c.height=OUT;
+    c.getContext('2d').drawImage(im,(im.naturalWidth-lado)/2,(im.naturalHeight-lado)/2,lado,lado,0,0,OUT,OUT);
+    res(c.toDataURL('image/jpeg',.84));
+  }catch(e){res('')}};
+  im.onerror=()=>res('');
+  im.src=dataUrl;
+})}
+async function pedirAlServidor(url){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);
+  try{
+    const r=await fetch(LINK_FN,{method:'POST',signal:c.signal,
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+    const d=await r.json();
+    if(!d||d.bloqueado||(!d.name&&!d.price))return null;
+    return {name:d.name||'',price:+d.price||0,currency:d.currency||'',img:d.imagen||'',via:'servidor'};
+  }catch(e){return null}finally{clearTimeout(t)}
+}
+async function pedirAlNavegador(url){
+  const P=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PageReader;
+  if(!P)return null;
+  try{
+    const d=await P.leer({url});
+    if(!d||(!d.name&&!d.price))return null;
+    let img='';
+    if(d.image){const s=await pedirFoto(d.image);img=s||''}
+    return {name:d.name||'',price:num(d.price),currency:d.currency||'',img,via:'navegador interno'};
+  }catch(e){return null}
+}
+async function pedirFoto(src){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+  try{
+    const r=await fetch(LINK_FN,{method:'POST',signal:c.signal,
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({soloFoto:src})});
+    const d=await r.json();return d&&d.imagen||'';
+  }catch(e){return ''}finally{clearTimeout(t)}
+}
+let enlaceEnCurso=false;
+async function traerDeEnlace(texto){
+  const url=urlDe(texto);
+  if(!url)return toast('Ahí no hay ningún enlace');
+  if(enlaceEnCurso)return;
+  enlaceEnCurso=true;
+  closeSheet();
+  if(ui.tab!=='calc'){ui.tab='calc';render()}
+  // 1. lo que ya trae el texto compartido: instantáneo y nunca falla
+  const previo=nombreDelTexto(texto);
+  if(previo&&!CA.nombre)CA.nombre=previo;
+  CA.enlace=url;CA.enlaceEstado=`Leyendo el producto en ${TIENDA_DE(url)}…`;
+  render();
+  // 2. el servidor y, si no, 3. el navegador invisible
+  let d=await pedirAlServidor(url);
+  if(!d){CA.enlaceEstado='La tienda no dejó leer la página desde el servidor. Probando dentro de la app…';render();
+    d=await pedirAlNavegador(url)}
+  enlaceEnCurso=false;
+  if(!d){CA.enlaceEstado=previo
+    ?`${TIENDA_DE(url)} no dejó leer la página. El nombre salió del texto compartido; el precio y la foto van a mano.`
+    :`${TIENDA_DE(url)} no dejó leer la página. Escribe los datos a mano.`;
+    render();return}
+  if(d.name)CA.nombre=d.name;
+  if(d.price>0)CA.precio=String(round2(d.price));
+  if(d.img){const f=await aCuadrado(d.img);if(f)CA.img=f}
+  const avisos=[];
+  if(!d.price)avisos.push('no trajo el precio');
+  if(!CA.img)avisos.push('no trajo la foto');
+  if(d.currency&&d.currency!=='USD')avisos.push(`el precio venía en ${d.currency}`);
+  CA.enlaceEstado=`Leído de ${TIENDA_DE(url)} (${d.via})${avisos.length?' · '+avisos.join(', '):''}. Revisa el precio: el tuyo puede cambiar por cupones.`;
+  render();
+}
+
 /* ---------- pantalla de la calculadora ---------- */
-let CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:''};
+let CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};
 function calcHTML(){
   const c=calcCfg(),R=calcRate();
   return `<div class="top"><div class="title" style="flex:1;text-align:left">Calculadora</div>
       <button class="circ" data-act="calcset" aria-label="Ajustes de la calculadora">${ic('coin')}</button></div>
     <p class="muted" style="font-size:13px;margin:-6px 0 18px">Costo real de un artículo importado: precio, descuento, ${fmt(c.imp)} % de impuesto y ${fmt(c.libra)} USD por libra.</p>
+    <button class="mrow" data-act="pegarenlace" style="margin-bottom:14px">${ic('link')}<span>Traer de un enlace de la tienda</span>${ic('chev')}</button>
+    ${CA.enlaceEstado?`<p class="muted" style="font-size:12.5px;margin:-6px 0 14px">${esc(CA.enlaceEstado)}</p>`:''}
+    ${CA.img?`<div class="lotrow" style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
+        <span class="stav" style="width:52px;height:52px"><img src="${CA.img}" alt=""></span>
+        <span style="flex:1;font-size:13px;color:var(--muted)">Esta foto se guarda con el producto</span>
+        <button class="circ ghostw" data-act="caquitarfoto" aria-label="Quitar la foto">${ic('trash')}</button></div>`:''}
     <div class="field"><label>Nombre del artículo</label><input class="inp" id="ca-nombre" placeholder="Ej.: ventilador recargable" value="${esc(CA.nombre)}" autocomplete="off"></div>
     <div class="field"><label>Precio en USD</label><input class="inp" id="ca-precio" inputmode="decimal" placeholder="0.00" value="${esc(CA.precio)}"></div>
     <div class="field"><label>Descuento (%) · opcional</label><input class="inp" id="ca-desc" inputmode="decimal" placeholder="0" value="${esc(CA.desc)}"></div>
@@ -1262,6 +1361,16 @@ const ACT={
   import:()=>$('#imp').click(),
   demo:()=>ask('Cargar datos de ejemplo','Esto reemplaza lo que tienes ahora por productos y ventas de prueba.','Cargar',()=>{demo();migrateLots();save();render();toast('Datos de ejemplo cargados')}),
   wipe:()=>ask('¿Borrar todo?','Se eliminarán productos, ventas y ajustes de este dispositivo. No se puede deshacer.','Borrar todo',()=>{const s=state.store;state=blank();state.store=s;state.onboarded=true;save();applyTheme();render();toast('Datos borrados')},true),
+  // ---- traer de un enlace ----
+  pegarenlace:()=>openSheet(`<h3>Traer de un enlace</h3>
+    <p class="muted" style="font-size:13px;margin:6px 0 14px">Pega el enlace del producto (Temu, Shein, AliExpress, Amazon...). También puedes compartirlo desde la propia tienda hacia Inventario.</p>
+    <div class="field"><textarea class="inp" id="enlace-txt" rows="3" placeholder="https://..." style="resize:none"></textarea></div>
+    <div class="btnrow"><button class="btn ghost" data-act="pegardelporta">Pegar</button><button class="btn" data-act="traerenlace">Traer datos</button></div>`),
+  pegardelporta:async()=>{
+    try{const t=await navigator.clipboard.readText();const e=$('#enlace-txt');if(e&&t){e.value=t}}
+    catch(err){toast('Pega el enlace a mano con una pulsación larga')}},
+  traerenlace:()=>{const e=$('#enlace-txt');traerDeEnlace(e?e.value:'')},
+  caquitarfoto:()=>{CA.img='';render()},
   // ---- calculadora ----
   cabuscar:async()=>{
     if(!CA.nombre.trim())return toast('Escribe primero el nombre del artículo');
@@ -1288,12 +1397,13 @@ const ACT={
     const hb=$('#ca-hist');if(hb)hb.innerHTML=calcHistHTML();
     const r=$('#ca-res');if(r)r.scrollIntoView({behavior:'smooth',block:'start'});
   },
-  caclear:()=>{CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:''};render()},
+  caclear:()=>{CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};render()},
   caadd:()=>{
     const d=CA.res;if(!d)return;
     draft=blankDraft();
     draft.name=CA.nombre.trim();
     draft.cost=String(d.total);draft.costCurr='USD';
+    if(CA.img)draft.img=CA.img;
     if(String(CA.venta).trim()){draft.price=String(num(CA.venta));draft.priceCur='CUP'}
     ov={type:'form'};openOv();margin();
     toast('Completa las tallas y la cantidad');
@@ -1502,6 +1612,15 @@ try{
     window.Capacitor.Plugins.App.addListener('backButton',handleBack);
   }else{
     document.addEventListener('backbutton',handleBack,false);
+  }
+}catch(e){}
+
+// Enlaces compartidos hacia Inventario desde Temu, el navegador, etc.
+try{
+  const ST=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.ShareTarget;
+  if(ST){
+    ST.addListener('shareReceived',e=>{if(e&&e.texto)traerDeEnlace(e.texto)});
+    setTimeout(()=>ST.consumir().then(r=>{if(r&&r.texto)traerDeEnlace(r.texto)}).catch(()=>{}),600);
   }
 }catch(e){}
 
