@@ -49,6 +49,21 @@ jobs:
           cp native/update_paths.xml android/app/src/main/res/xml/update_paths.xml
           python3 scripts/add_native.py android/app/src/main/AndroidManifest.xml
 
+      # Desde una rama, la app de prueba lleva otro identificador y otro
+      # nombre: así se instala aparte, sin pisar la Inventario de verdad.
+      # El paquete de Java (com.tienda.inventario) no cambia, por eso los
+      # plugins propios siguen compilando igual.
+      - name: Separar la app de prueba de la de verdad
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -e
+          sed -i 's/applicationId "com.tienda.inventario"/applicationId "com.tienda.inventario.prueba"/' android/app/build.gradle
+          grep -n applicationId android/app/build.gradle
+          S=android/app/src/main/res/values/strings.xml
+          sed -i 's#<string name="app_name">Inventario</string>#<string name="app_name">Inventario (prueba)</string>#' "$S"
+          sed -i 's#<string name="title_activity_main">Inventario</string>#<string name="title_activity_main">Inventario (prueba)</string>#' "$S"
+          grep -n "app_name\|title_activity_main" "$S"
+
       # La versión es la misma en la app y en Releases. Sale de package.json:
       # si ahí dice 1.1.0, esta compilación es 1.1.0 y cada push siguiente
       # suma 1 al último número (1.1.1, 1.1.2...). Al cambiar la versión en
