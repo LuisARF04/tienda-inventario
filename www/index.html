@@ -716,10 +716,29 @@ async function traerDeEnlace(texto){
   if(previo&&!CA.nombre)CA.nombre=previo;
   CA.enlace=url;CA.enlaceEstado=`Leyendo el producto en ${TIENDA_DE(url)}…`;
   render();
-  // 2. el servidor y, si no, 3. el navegador invisible
+  // 2. el servidor: casi siempre trae nombre y foto, pero muchas fichas de
+  // producto arman el precio con JavaScript y el servidor no lo ve.
   let d=await pedirAlServidor(url);
-  if(!d){CA.enlaceEstado='La tienda no dejó leer la página desde el servidor. Probando dentro de la app…';render();
-    d=await pedirAlNavegador(url)}
+  let vias=[];
+  if(!d){
+    CA.enlaceEstado=`${TIENDA_DE(url)} no dejó leer la página desde el servidor. Probando dentro de la app…`;render();
+  }else{
+    vias.push(d.via);
+    if(!d.price){CA.enlaceEstado=`Nombre y foto listos. Buscando el precio dentro de la app…`;render()}
+  }
+  // 3. si falta algo (o el servidor no pudo nada), el navegador invisible
+  if(!d||!d.price){
+    const d2=await pedirAlNavegador(url);
+    if(d2){
+      vias.push(d2.via);
+      if(!d)d=d2;
+      else{
+        if(!d.price&&d2.price)d.price=d2.price;
+        if(!d.img&&d2.img)d.img=d2.img;
+        if(!d.currency&&d2.currency)d.currency=d2.currency;
+      }
+    }
+  }
   enlaceEnCurso=false;
   if(!d){CA.enlaceEstado=previo
     ?`${TIENDA_DE(url)} no dejó leer la página. El nombre salió del texto compartido; el precio y la foto van a mano.`
@@ -732,7 +751,7 @@ async function traerDeEnlace(texto){
   if(!d.price)avisos.push('no trajo el precio');
   if(!CA.img)avisos.push('no trajo la foto');
   if(d.currency&&d.currency!=='USD')avisos.push(`el precio venía en ${d.currency}`);
-  CA.enlaceEstado=`Leído de ${TIENDA_DE(url)} (${d.via})${avisos.length?' · '+avisos.join(', '):''}. Revisa el precio: el tuyo puede cambiar por cupones.`;
+  CA.enlaceEstado=`Leído de ${TIENDA_DE(url)} (${vias.join(' + ')||'sin datos'})${avisos.length?' · '+avisos.join(', '):''}. Revisa el precio: el tuyo puede cambiar por cupones.`;
   render();
 }
 
