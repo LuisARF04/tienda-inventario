@@ -2291,7 +2291,7 @@ try{
 }catch(e){}
 
 if(fillSaleRates())save();
-applyTheme();render();showLock();setTimeout(()=>programarResumen(),2000);setTimeout(()=>autoBackup(false),4500);
+applyTheme();render();showLock();setTimeout(()=>{const F=FSV();if(F&&F.recuperado)F.recuperado().then(r=>{if(r&&r.recuperado)toast('Tu archivo sí se guardó (la app se reinició al elegir dónde)')}).catch(()=>{})},1200);setTimeout(()=>programarResumen(),2000);setTimeout(()=>autoBackup(false),4500);
 if(!state.onboarded)showOnb();
 if(sb)ensureAuth();
 refreshRate();
