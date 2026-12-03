@@ -34,6 +34,13 @@ jobs:
       - name: Agregar la plataforma Android
         run: npx cap add android
  
+      # Ícono de la app (caja de cartón): sale de assets/ en todos los tamaños de Android
+      - name: Ícono de la app
+        continue-on-error: true
+        run: >
+          npx @capacitor/assets generate --android
+          --iconBackgroundColor '#E9DDEB' --iconBackgroundColorDark '#E9DDEB'
+
       - name: Sincronizar Capacitor
         run: npx cap sync android
 
