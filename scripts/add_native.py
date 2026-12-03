@@ -16,6 +16,11 @@ perm = '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAG
 if 'REQUEST_INSTALL_PACKAGES' not in s:
     s = s.replace('</manifest>', '    ' + perm + '\n</manifest>', 1)
 
+# --- notificaciones locales (avisos de stock bajo) ---
+for p in ('POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED'):
+    if p not in s:
+        s = s.replace('</manifest>', '    <uses-permission android:name="android.permission.' + p + '" />\n</manifest>', 1)
+
 provider = '''        <provider
             android:name="com.tienda.inventario.UpdateFileProvider"
             android:authorities="${applicationId}.updates"
@@ -48,4 +53,4 @@ if 'android.intent.action.SEND' not in s:
     s = s.replace(act, act.replace('</activity>', compartir + '        </activity>'), 1)
 
 open(path, 'w', encoding='utf-8').write(s)
-print('Manifiesto listo: actualizador interno y compartir enlaces')
+print('Manifiesto listo: actualizador, compartir enlaces y notificaciones')
