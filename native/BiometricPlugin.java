@@ -25,6 +25,7 @@ public class BiometricPlugin extends Plugin {
     @PluginMethod
     public void disponible(PluginCall call) {
         boolean ok = false;
+        int cod = -1;
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 BiometricManager bm = (BiometricManager) getContext().getSystemService(Context.BIOMETRIC_SERVICE);
@@ -32,6 +33,7 @@ public class BiometricPlugin extends Plugin {
                     int r = Build.VERSION.SDK_INT >= 30
                         ? bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
                         : bm.canAuthenticate();
+                    cod = r;
                     ok = r == BiometricManager.BIOMETRIC_SUCCESS;
                 }
             }
@@ -40,6 +42,7 @@ public class BiometricPlugin extends Plugin {
         }
         JSObject r = new JSObject();
         r.put("ok", ok);
+        r.put("codigo", cod);
         call.resolve(r);
     }
 

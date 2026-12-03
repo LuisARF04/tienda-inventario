@@ -17,7 +17,8 @@ if 'REQUEST_INSTALL_PACKAGES' not in s:
     s = s.replace('</manifest>', '    ' + perm + '\n</manifest>', 1)
 
 # --- notificaciones locales (avisos de stock bajo) ---
-for p in ('POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED'):
+# huella o rostro para desbloquear: sin USE_BIOMETRIC Android rechaza la consulta y la opción no aparece
+for p in ('POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'USE_FINGERPRINT'):
     if p not in s:
         s = s.replace('</manifest>', '    <uses-permission android:name="android.permission.' + p + '" />\n</manifest>', 1)
 
