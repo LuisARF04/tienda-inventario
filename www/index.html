@@ -396,7 +396,7 @@ const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
 const num=s=>parseFloat(String(s).replace(',','.'))||0;
-const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+const sum=(a,f)=>Array.isArray(a)?a.reduce((t,x)=>t+f(x),0):0;
 const fmt=n=>(Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const sgn=n=>(n>0?'+':'')+fmt(n);
 
@@ -2226,7 +2226,19 @@ document.addEventListener('change',e=>{
 });
 $('#imp').addEventListener('change',e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
-  const fr=new FileReader();fr.onload=()=>{try{const s=JSON.parse(fr.result);if(!Array.isArray(s.products)||!Array.isArray(s.sales))throw 0;state=Object.assign(blank(),s,{onboarded:true});migrateLots();save();applyTheme();render();toast('Respaldo importado')}catch(err){toast('Ese archivo no es un respaldo válido')}};fr.readAsText(f);
+  const fr=new FileReader();
+  fr.onerror=()=>toast('No se pudo leer el archivo');
+  fr.onload=()=>{
+    let s;
+    try{s=JSON.parse(String(fr.result).replace(/^\uFEFF/,'').trim())}catch(err){return toast('El archivo no se puede leer como respaldo (JSON dañado o incompleto)')}
+    if(!s||typeof s!=='object'||Array.isArray(s)||!Array.isArray(s.products))return toast('Ese archivo no es un respaldo de Inventario (no tiene productos)');
+    if(!Array.isArray(s.sales))s.sales=[];
+    const prev=state;
+    try{state=Object.assign(blank(),s,{onboarded:true});migrateLots();save()}
+    catch(err){state=prev;return toast('No se pudo cargar el respaldo: '+((err&&err.message)||err))}
+    try{applyTheme();render();toast('Respaldo importado')}
+    catch(err){toast('Respaldo importado, pero falló al mostrarlo: '+((err&&err.message)||err))}
+  };fr.readAsText(f);
 });
 
 /* ---------- bienvenida ---------- */
