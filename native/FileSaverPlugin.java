@@ -45,38 +45,47 @@ public class FileSaverPlugin extends Plugin {
         return new File(getContext().getFilesDir(), "guardar_pendiente.bin");
     }
 
-    private static byte[] leer(File f) throws Exception {
-        java.io.FileInputStream in = new java.io.FileInputStream(f);
-        try {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return out.toByteArray();
-        } finally {
-            in.close();
-        }
+    /** Copia por trozos: nunca tiene el archivo completo en memoria. */
+    private static void copiar(java.io.InputStream in, OutputStream out) throws Exception {
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        out.flush();
     }
 
     @PluginMethod
     public void save(PluginCall call) {
-        if (call.getString("data") == null) {
+        String data = call.getString("data");
+        if (data == null) {
             call.reject("No hay datos para guardar");
             return;
         }
         try {
-            FileOutputStream fo = new FileOutputStream(pendiente());
-            try {
-                fo.write(bytesDe(call));
-            } finally {
-                fo.close();
+            if (Boolean.TRUE.equals(call.getBoolean("base64", false))) {
+                // Archivo binario (Excel, PDF): pesa poco
+                FileOutputStream fo = new FileOutputStream(pendiente());
+                try {
+                    fo.write(Base64.decode(data, Base64.DEFAULT));
+                } finally {
+                    fo.close();
+                }
+            } else {
+                // Texto (respaldo): por trozos, sin crear una copia gigante en bytes
+                java.io.Writer w = new java.io.OutputStreamWriter(new FileOutputStream(pendiente()), StandardCharsets.UTF_8);
+                try {
+                    int len = data.length();
+                    for (int i = 0; i < len; i += 32768) w.write(data, i, Math.min(32768, len - i));
+                } finally {
+                    w.close();
+                }
             }
-        } catch (Exception e) {
-            call.reject("No se pudo preparar el archivo: " + e.getMessage());
+        } catch (Throwable e) {
+            pendiente().delete();
+            call.reject("No se pudo preparar el archivo: " + e);
             return;
         }
-        getContext().getSharedPreferences("filesaver", 0).edit()
-            .putString("nombre", call.getString("fileName", "respaldo.json")).apply();
+        data = null;
+        call.getData().remove("data");
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType(call.getString("mimeType", "application/json"));
@@ -99,8 +108,7 @@ public class FileSaverPlugin extends Plugin {
         }
         Uri uri = data.getData();
         try {
-            byte[] bytes = pend.exists() ? leer(pend) : (call != null ? bytesDe(call) : null);
-            if (bytes == null) throw new Exception("no quedó el contenido a guardar");
+            if (!pend.exists()) throw new Exception("no quedó el contenido a guardar");
             OutputStream os;
             try {
                 os = getContext().getContentResolver().openOutputStream(uri, "wt");
@@ -108,13 +116,14 @@ public class FileSaverPlugin extends Plugin {
                 os = getContext().getContentResolver().openOutputStream(uri, "w");
             }
             if (os == null) throw new Exception("no se pudo abrir el archivo");
+            java.io.FileInputStream in = new java.io.FileInputStream(pend);
             try {
-                os.write(bytes);
-                os.flush();
+                copiar(in, os);
             } finally {
+                in.close();
                 os.close();
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             String m = e.getMessage();
             pend.delete();
             if (call != null) call.reject("No se pudo guardar el archivo" + (m != null ? ": " + m : ""));
