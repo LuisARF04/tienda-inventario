@@ -1,7 +1,7 @@
 {
   "name": "tienda-inventario",
-  "version": "1.2.0",
   "description": "App de inventario y ventas, empaquetada en Android con Capacitor.",
+  "version": "1.2.0",
   "private": true,
   "scripts": {
     "build": "echo 'Sitio estático, nada que compilar' && exit 0"
