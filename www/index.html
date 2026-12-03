@@ -304,12 +304,12 @@ textarea.inp{min-height:84px;resize:none}
 .lk-pad svg{width:28px;height:28px}
 
 /* ajustes fijos arriba, foto de tienda, buscador y animaciones ligeras */
-.gear{position:absolute;top:calc(env(safe-area-inset-top) + 22px);right:20px;z-index:12;transition:transform .15s,background .2s,color .2s,border-color .2s}
+.gear{position:relative;flex:none;transition:transform .15s,background .2s,color .2s,border-color .2s}
 .gear svg{transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .gear:active svg,.gear.on svg{transform:rotate(60deg)}
 .gear.on{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 .gear.upd::after{content:'';position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:50%;background:var(--bad);border:2px solid var(--navy)}
-.top{padding-right:54px;min-height:42px}
+.top{min-height:42px}
 .sav{width:44px;height:44px;border-radius:50%;overflow:hidden;flex:none;background:linear-gradient(140deg,var(--navy),var(--hero2));color:#fff;font-weight:700;font-size:18px;display:grid;place-items:center;border:1px solid var(--line)}
 .sav img{width:100%;height:100%;object-fit:cover}
 .ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -348,7 +348,6 @@ input[type=date].inp{min-width:0;max-width:100%}
 <body>
 <div id="app">
   <div id="view" class="sheet"></div>
-  <button class="circ gear" id="gear" data-act="gear" aria-label="Ajustes"></button>
   <nav class="tabbar" id="tabs"></nav>
   <button class="fab" id="fab" data-act="fabmenu" aria-label="Agregar"></button>
   <div id="ov"></div>
@@ -882,7 +881,7 @@ async function traerDeEnlace(texto){
 let CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};
 function calcHTML(){
   const c=calcCfg(),R=calcRate();
-  return `<div class="top"><div class="title" style="flex:1;text-align:left">Calculadora</div></div>
+  return `<div class="top"><div class="title" style="flex:1;text-align:left">Calculadora</div>${gearBtn()}</div>
     <p class="muted" style="font-size:13px;margin:-6px 0 18px">Costo real de un artículo importado: precio, descuento, ${fmt(c.imp)} % de impuesto y ${fmt(c.libra)} USD por libra.</p>
     <button class="mrow" data-act="pegarenlace" style="margin-bottom:14px">${ic('link')}<span>Traer de un enlace de la tienda</span>${ic('chev')}</button>
     ${CA.enlaceEstado?`<p class="muted" style="font-size:12.5px;margin:-6px 0 14px">${esc(CA.enlaceEstado)}</p>`:''}
@@ -981,7 +980,7 @@ function render(){
   const prevInd=$('#tbInd'),prevStyle=prevInd?{w:prevInd.style.width,t:prevInd.style.transform}:null;
   $('#tabs').innerHTML='<div class="tb-ind" id="tbInd"></div>'+[['home','Inicio','home'],['inv','Inventario','box'],['sales','Ventas','receipt'],['calc','Calcular','calc']]
     .map(([k,l,i])=>`<button class="tb ${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${ic(i)}<span>${l}</span></button>`).join('');
-  const g=$('#gear');g.innerHTML=ic('gear');g.classList.toggle('on',ui.tab==='more');g.classList.toggle('upd',['available','ready'].includes(UPD.state));
+
   $('#fab').classList.add('on');
   $('#fab').innerHTML=ic('plus');
   if(ui.tab==='more'&&state.storeId)refreshLinks();
@@ -1017,6 +1016,7 @@ function rankHTML(){
       <div class="rr">${e.q?`<span class="pillx ${e.g>=0?'good':'bad'}">${sgn(e.g)}</span>`:''}</div></button>`}).join('')
     :`<p class="muted" style="font-size:13px;margin:4px 0 0">Todavía no hay ventas en este periodo.</p>`;
   return `<div class="sec"><h3>Productos</h3></div>${segH([['top','Más vendidos'],['bottom','Menos vendidos']],ui.rank,'rank')}<div style="margin-top:12px">${rows}</div>`}
+const gearBtn=()=>`<button class="circ gear ${['available','ready'].includes(UPD.state)?'upd':''}" data-act="gear" aria-label="Ajustes">${ic('gear')}</button>`;
 function homeHTML(){
   const S=state.sales.filter(s=>inPeriod(s.date,ui.period));
   const rev=sum(S,sRev),prof=sum(S,sProf),units=sum(S,s=>s.qty);
@@ -1029,7 +1029,7 @@ function homeHTML(){
   const dl=debts(),debtTot=sum(dl,tkDebtD),margen=rev>0?prof/rev*100:0;
   const low=state.products.filter(p=>stock(p)<=minOf(p)).sort((a,b)=>stock(a)-stock(b));
   const gc=g=>`style="color:${g>=0?'var(--good)':'var(--bad)'}"`;
-  return `<div class="top" style="justify-content:flex-start"><button class="sav" data-act="switchstore" aria-label="Cambiar de tienda">${state.storeImg?`<img src="${state.storeImg}" alt="">`:esc((state.store.trim()[0]||'T').toUpperCase())}</button><div class="title ell" style="flex:1;text-align:left;font-size:24px">${esc(state.store)}</div></div>
+  return `<div class="top" style="justify-content:flex-start"><button class="sav" data-act="switchstore" aria-label="Cambiar de tienda">${state.storeImg?`<img src="${state.storeImg}" alt="">`:esc((state.store.trim()[0]||'T').toUpperCase())}</button><div class="title ell" style="flex:1;text-align:left;font-size:24px">${esc(state.store)}</div>${gearBtn()}</div>
     ${periodChips(ui.period,'period')}
     <div class="hero">
       <div class="lab">Dinero recaudado</div>
@@ -1107,7 +1107,7 @@ function gridHTML(){
 function invHTML(){
   const cats=['Todos',...CATS.map(c=>c.n).filter(n=>state.products.some(p=>p.cat===n)),'Poco stock'];
   const sups=[...new Set(state.products.map(p=>p.supplier).filter(Boolean))];
-  return `<div class="top"><div><div class="hello">${state.products.length} productos</div><div class="title">Inventario</div></div></div>
+  return `<div class="top"><div><div class="hello">${state.products.length} productos</div><div class="title">Inventario</div></div>${gearBtn()}</div>
     <div class="search">${ic('search')}<input id="q" placeholder="Buscar: nombre, tienda, talla, color…" value="${esc(ui.q)}" autocomplete="off"></div>
     <div class="selectwrap"><select id="catsel">${cats.map(c=>`<option value="${esc(c)}" ${ui.cat===c?'selected':''}>${c==='Todos'?'Todas las categorías':esc(c)}</option>`).join('')}</select>${ic('chev')}</div>
     <div class="chips"><button class="chip ${ui.onlyAvail?'on':''}" data-act="onlyavail">${ui.onlyAvail?'✓ ':''}Solo disponibles</button></div>
@@ -1136,7 +1136,7 @@ function salesListHTML(){
 }
 function salesHTML(){
   const cn=sum(cart().lines,l=>l.qty),dl=debts();
-  return `<div class="top"><div><div class="hello">${groupSales(state.sales).length} registradas</div><div class="title">Ventas</div></div></div>
+  return `<div class="top"><div><div class="hello">${groupSales(state.sales).length} registradas</div><div class="title">Ventas</div></div>${gearBtn()}</div>
     <div class="srow"><div class="search">${ic('search')}<input id="sq" placeholder="Buscar por producto…" value="${esc(ui.sq)}" autocomplete="off"><button class="sdbtn ${ui.sDates||ui.sFrom||ui.sTo?'on':''}" data-act="sdates" aria-label="Filtrar por fechas">${ic('cal')}</button></div>
       <button class="circ" data-act="opencart" aria-label="Carrito">${ic('cart')}${cn?`<i style="position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;font-style:normal;font-weight:700;display:grid;place-items:center;padding:0 4px">${cn}</i>`:''}</button></div>
     ${dl.length?`<button class="mrow" data-act="debtlist">${ic('alert')}<span>Por cobrar: ${money(sum(dl,tkDebtD))} (${dl.length})</span>${ic('chev')}</button>`:''}
@@ -1724,7 +1724,7 @@ const ACT={
   speriod:id=>{ui.speriod=id;render()},
   cat:id=>{ui.cat=id;render()},
   sup:id=>{ui.sup=id;render()},
-  gear:()=>{if(ui.tab==='more')ui.tab=ui.prev||'home';else{ui.prev=ui.tab;ui.tab='more'}render();$('#view').scrollTop=0},
+  gear:()=>{ui.tab='more';render();$('#view').scrollTop=0},
   sdates:()=>{const open=ui.sDates||ui.sFrom||ui.sTo;ui.sDates=!open;if(open){ui.sFrom='';ui.sTo=''}render();const el=$('#sq');if(el&&ui.sq)el.setSelectionRange(el.value.length,el.value.length)},
   open:id=>{const p=prod(id);if(!p)return;const v=p.variants.find(v=>v.qty>0)||p.variants[0];ov={type:'detail',id,vid:v&&v.id,qty:1,price:String(pPrice(p))};openOv()},
   close:()=>closeOv(),
