@@ -39,7 +39,7 @@ jobs:
         continue-on-error: true
         run: >
           npx @capacitor/assets generate --android
-          --iconBackgroundColor '#E9DDEB' --iconBackgroundColorDark '#E9DDEB'
+          --iconBackgroundColor '#2E2E3A' --iconBackgroundColorDark '#2E2E3A'
 
       - name: Sincronizar Capacitor
         run: npx cap sync android
