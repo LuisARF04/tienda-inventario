@@ -66,6 +66,8 @@ public class PageReaderPlugin extends Plugin {
         // para que la app busque ahí un peso mencionado (igual que hace
         // con los resultados de búsqueda en la web).
         "if(!o.pesoLb)o.textoProducto=(document.body.innerText||'').slice(0,4000);" +
+        // Temu: distintivo de almacén local (envío de $2.99 por vendedor)
+        "o.local=/local\\s+warehouse|almac[e\u00e9]n\\s+local|(^|\\n)\\s*local\\s*(\\n|$)/i.test(document.body.innerText||'');" +
         "o.titulo=document.title||'';o.url=location.href;" +
         "return JSON.stringify(o)}catch(e){return JSON.stringify({error:String(e)})}})()";
 

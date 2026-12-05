@@ -795,7 +795,7 @@ async function pedirAlNavegador(url){
     let img='';
     if(d.image){const s=await pedirFoto(d.image);img=s||''}
     return {name:d.name||'',price:num(d.price),currency:d.currency||'',img,via:'navegador interno',
-      pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||''};
+      pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||'',local:!!d.local};
   }catch(e){return null}
 }
 async function pedirFoto(src){
@@ -807,6 +807,8 @@ async function pedirFoto(src){
   }catch(e){return ''}finally{clearTimeout(t)}
 }
 let enlaceEnCurso=false;
+function esAlmacenLocal(t){t=String(t||'');
+  return /local\s+warehouse|almac[eé]n\s+local|(^|\n)\s*local\s*(\n|$)/i.test(t)}
 async function traerDeEnlace(texto){
   const url=urlDe(texto);
   if(!url)return toast('Ahí no hay ningún enlace');
@@ -841,6 +843,7 @@ async function traerDeEnlace(texto){
         if(!d.currency&&d2.currency)d.currency=d2.currency;
         if(!d.pesoLb&&d2.pesoLb)d.pesoLb=d2.pesoLb;
         if(!d.textoProducto&&d2.textoProducto)d.textoProducto=d2.textoProducto;
+        if(d2.local)d.local=true;
       }
     }
   }
@@ -869,6 +872,11 @@ async function traerDeEnlace(texto){
     }
   }
   const avisos=[];
+  if(/temu\./i.test(url)){
+    const loc=!!d.local||esAlmacenLocal(d.textoProducto);
+    CA.local=loc;CA.envioMan=false;caSyncEnvio();
+    avisos.push(loc?'es de almacén local':'no parece de almacén local (márcalo si lo es)');
+  }
   if(!d.price)avisos.push('no trajo el precio');
   if(!CA.img)avisos.push('no trajo la foto');
   if(pesoFuente)avisos.push(`se tomó ${pesoFuente} de la página (revísalo)`);
@@ -878,11 +886,11 @@ async function traerDeEnlace(texto){
 }
 
 /* ---------- pantalla de la calculadora ---------- */
-let CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};
+let CA={nombre:'',precio:'',desc:'',cupon:'',credito:'',envio:'',envioMan:false,local:false,peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};
 function calcHTML(){
   const c=calcCfg(),R=calcRate();
   return `<div class="top"><div class="title" style="flex:1;text-align:left">Calculadora</div>${gearBtn()}</div>
-    <p class="muted" style="font-size:13px;margin:-6px 0 18px">Costo real de un artículo importado: precio, descuento, ${fmt(c.imp)} % de impuesto y ${fmt(c.libra)} USD por libra.</p>
+    <p class="muted" style="font-size:13px;margin:-6px 0 18px">Costo real de un artículo importado: precio, descuento, cupón, ${fmt(c.imp)} % de impuesto, envío, crédito y ${fmt(c.libra)} USD por libra.</p>
     <button class="mrow" data-act="pegarenlace" style="margin-bottom:14px">${ic('link')}<span>Traer de un enlace de la tienda</span>${ic('chev')}</button>
     ${CA.enlaceEstado?`<p class="muted" style="font-size:12.5px;margin:-6px 0 14px">${esc(CA.enlaceEstado)}</p>`:''}
     ${CA.img?`<div class="lotrow" style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
@@ -891,7 +899,12 @@ function calcHTML(){
         <button class="circ ghostw" data-act="caquitarfoto" aria-label="Quitar la foto">${ic('trash')}</button></div>`:''}
     <div class="field"><label>Nombre del artículo</label><input class="inp" id="ca-nombre" placeholder="Ej.: ventilador recargable" value="${esc(CA.nombre)}" autocomplete="off"></div>
     <div class="field"><label>Precio en USD</label><input class="inp" id="ca-precio" inputmode="decimal" placeholder="0.00" value="${esc(CA.precio)}"></div>
-    <div class="field"><label>Descuento (%) · opcional</label><input class="inp" id="ca-desc" inputmode="decimal" placeholder="0" value="${esc(CA.desc)}"></div>
+    <div class="two"><div class="field"><label>Descuento (%)</label><input class="inp" id="ca-desc" inputmode="decimal" placeholder="0" value="${esc(CA.desc)}"></div>
+      <div class="field"><label>Cupón (USD)</label><input class="inp" id="ca-cupon" inputmode="decimal" placeholder="0" value="${esc(CA.cupon)}"></div></div>
+    <div class="chips" style="margin:-4px 0 12px;padding:0"><button class="chip ${CA.local?'on':''}" data-act="calocal">${CA.local?'✓ ':''}Almacén local</button></div>
+    <div class="two"><div class="field"><label>Envío (USD)</label><input class="inp" id="ca-envio" inputmode="decimal" placeholder="0" value="${esc(CA.envio)}"></div>
+      <div class="field"><label>Crédito (USD)</label><input class="inp" id="ca-credito" inputmode="decimal" placeholder="0" value="${esc(CA.credito)}"></div></div>
+    <p class="muted" style="font-size:12px;margin:-6px 0 14px;line-height:1.45">Almacén local: ${fmt(TEMU_ENVIO)} USD de envío por vendedor si no llega a ${fmt(TEMU_MIN)} USD. Puedes cambiarlo.</p>
     <div class="field"><label>Peso en libras · si lo dejas vacío, se busca</label>
       <div style="display:flex;gap:8px;align-items:stretch">
         <input class="inp" id="ca-peso" inputmode="decimal" placeholder="0.0" value="${esc(CA.peso)}" style="flex:1">
@@ -910,7 +923,12 @@ function calcResHTML(){
   return `<div class="sec"><h3>Resumen del cálculo</h3></div>
     <div class="kv"><span>Precio original</span><b>${fmt(d.original)} USD</b></div>
     ${d.pdesc?`<div class="kv"><span>Con ${fmt(d.pdesc)} % de descuento</span><b>${fmt(d.conDesc)} USD</b></div>`:''}
+    ${d.cupon?`<div class="kv"><span>Cupón</span><b>−${fmt(d.cupon)} USD</b></div>`:''}
+    ${d.cupon||d.pdesc?`<div class="kv"><span>Subtotal</span><b>${fmt(d.subtotal)} USD</b></div>`:''}
     <div class="kv"><span>Impuesto (${fmt(d.imp)} %)</span><b>${fmt(d.impuesto)} USD</b></div>
+    ${d.envio?`<div class="kv"><span>Envío</span><b>${fmt(d.envio)} USD</b></div>`:''}
+    ${d.credito?`<div class="kv"><span>Crédito</span><b>−${fmt(d.credito)} USD</b></div>`:''}
+    <div class="kv"><span>Total del pedido en la tienda</span><b>${fmt(d.conImp)} USD</b></div>
     <div class="kv"><span>Peso usado</span><b>${fmt(d.peso)} lb</b></div>
     <div class="kv"><span>Costo por peso (${fmt(d.libra)} USD/lb)</span><b>${fmt(d.costoPeso)} USD</b></div>
     <div class="hero" style="margin-top:16px"><div class="lab">Total final del producto</div>
@@ -936,18 +954,24 @@ function calcPendHTML(){
       <button class="rm" style="text-align:left" data-act="capload" data-id="${x.id}"><div class="rn">${esc(x.nombre)}</div><div class="rs">${fmt(x.total)} USD${x.cup?' · '+fmt(x.cup)+' CUP':''} · ${fmt(x.peso)} lb</div></button>
       <button class="circ ghostw" style="border-color:var(--line);color:var(--bad)" data-act="capdel" data-id="${x.id}" aria-label="Quitar">${ic('trash')}</button></div>`).join('')}`}
 function pedidoCalc(){
-  const L=calcCfg().pend.filter(x=>PD.ids.includes(x.id)),extra=num(PD.flete)-num(PD.cupon),R=calcRate();
-  const pesoT=sum(L,x=>x.peso),baseT=sum(L,x=>x.total);
-  const items=L.map(x=>{const share=extra?(pesoT>0?extra*x.peso/pesoT:(baseT>0?extra*x.total/baseT:0)):0;
+  const L=calcCfg().pend.filter(x=>PD.ids.includes(x.id)),R=calcRate(),imp=calcCfg().imp/100;
+  const flete=num(PD.flete),cupon=num(PD.cupon),credito=num(PD.credito);
+  const pesoT=sum(L,x=>x.peso),baseT=sum(L,x=>x.total),precT=sum(L,x=>x.base!=null?x.base:x.total);
+  // el cupón del pedido también baja el impuesto; el crédito no
+  const rebaja=r2(cupon*(1+imp)+credito);
+  const items=L.map(x=>{const pr=x.base!=null?x.base:x.total;
+    const fl=flete?(pesoT>0?flete*x.peso/pesoT:(baseT>0?flete*x.total/baseT:0)):0;
+    const rb=rebaja&&precT>0?rebaja*pr/precT:0,share=fl-rb;
     return {x,fin:r2(x.total+share),share:r2(share)}});
-  const total=r2(baseT+extra);
+  const total=r2(sum(items,i=>i.fin));
   return {items,total,pesoT,cup:R?r2(total*R):0,R}}
 let PD=null;
 function pedidoHTML(){
   const P=pedidoCalc();
-  return `<h3>Pedido completo</h3><p class="muted" style="line-height:1.5">El flete o cupón extra se reparte entre los artículos según su peso.</p>
+  return `<h3>Pedido completo</h3><p class="muted" style="line-height:1.5">El flete extra se reparte según el peso; el cupón y el crédito del pedido, según el precio de cada artículo.</p>
     <div class="two"><div class="field"><label>Flete extra (USD)</label><input class="inp" id="pd-flete" inputmode="decimal" placeholder="0" value="${esc(PD.flete)}"></div>
-      <div class="field"><label>Cupón o rebaja (USD)</label><input class="inp" id="pd-cupon" inputmode="decimal" placeholder="0" value="${esc(PD.cupon)}"></div></div>
+      <div class="field"><label>Cupón del pedido (USD)</label><input class="inp" id="pd-cupon" inputmode="decimal" placeholder="0" value="${esc(PD.cupon)}"></div></div>
+    <div class="field"><label>Crédito del pedido (USD)</label><input class="inp" id="pd-credito" inputmode="decimal" placeholder="0" value="${esc(PD.credito)}"></div>
     <div id="pd-res">${pedidoResHTML(P)}</div>
     <div class="btnrow" style="margin-top:14px"><button class="btn ghost" data-act="sheetclose">Cerrar</button><button class="btn" data-act="pdshare">Compartir</button></div>`}
 function pedidoResHTML(P){
@@ -962,12 +986,21 @@ function caGanDom(){const row=$('#ca-ganrow'),b=$('#ca-gan');if(!row||!b)return;
   row.style.display=g===null?'none':'';if(g!==null){b.textContent=(g>=0?'+':'')+fmt(g)+' CUP';b.style.color='var(--'+(g>=0?'good':'bad')+')'}}
 function caRefrescaRes(){const e=$('#ca-res');if(e)e.innerHTML=calcResHTML()}
 function caEstado(t){const e=$('#ca-est');if(e)e.textContent=t}
+/* Temu: el cupón se resta antes del impuesto; el impuesto (7 %) va sobre el
+   subtotal sin envío; el envío de almacén local ($2.99 por vendedor si no
+   llega a $30) no paga impuesto; el crédito se resta al final. */
+const TEMU_ENVIO=2.99,TEMU_MIN=30;
+const caSubtotal=()=>{const conDesc=r2(num(CA.precio)*(1-num(CA.desc)/100));return Math.max(0,r2(conDesc-num(CA.cupon)))};
+const caEnvioAuto=()=>CA.local&&caSubtotal()<TEMU_MIN?TEMU_ENVIO:0;
+function caSyncEnvio(){if(CA.envioMan)return;const v=caEnvioAuto();CA.envio=v?String(v):'';const i=$('#ca-envio');if(i)i.value=CA.envio}
 function calcular(d){
   const c=calcCfg(),original=num(CA.precio),pdesc=num(CA.desc);
-  const conDesc=r2(original*(1-pdesc/100)),impuesto=r2(conDesc*(c.imp/100));
-  const conImp=r2(conDesc+impuesto),costoPeso=r2(d.peso*(+c.libra||0)),total=r2(conImp+costoPeso);
+  const conDesc=r2(original*(1-pdesc/100)),cupon=Math.min(num(CA.cupon),conDesc),subtotal=r2(conDesc-cupon);
+  const impuesto=r2(subtotal*(c.imp/100)),envio=num(CA.envio),credito=num(CA.credito);
+  const conImp=Math.max(0,r2(subtotal+impuesto+envio-credito));
+  const costoPeso=r2(d.peso*(+c.libra||0)),total=r2(conImp+costoPeso);
   const rate=calcRate();
-  return {original,pdesc,conDesc,imp:+c.imp,impuesto,conImp,peso:d.peso,libra:+c.libra,costoPeso,total,rate,cup:rate?r2(total*rate):0};
+  return {original,pdesc,conDesc,cupon,subtotal,imp:+c.imp,impuesto,envio,credito,conImp,peso:d.peso,libra:+c.libra,costoPeso,total,rate,cup:rate?r2(total*rate):0};
 }
 
 /* ---------- vistas principales ---------- */
@@ -1993,6 +2026,8 @@ const ACT={
     catch(err){toast('Pega el enlace a mano con una pulsación larga')}},
   traerenlace:()=>{const e=$('#enlace-txt');traerDeEnlace(e?e.value:'')},
   caquitarfoto:()=>{CA.img='';render()},
+  calocal:()=>{CA.local=!CA.local;CA.envioMan=false;caSyncEnvio();
+    const b=document.querySelector('[data-act="calocal"]');if(b){b.classList.toggle('on',CA.local);b.textContent=(CA.local?'✓ ':'')+'Almacén local'}},
   // ---- calculadora ----
   cabuscar:async()=>{
     if(!CA.nombre.trim())return toast('Escribe primero el nombre del artículo');
@@ -2021,22 +2056,22 @@ const ACT={
   },
   causesug:()=>{const v=caSugerido();if(!v)return;CA.venta=String(v);caRefrescaRes()},
   capend:()=>{const d=CA.res;if(!d)return;const c=calcCfg();
-    c.pend.unshift({id:uid(),nombre:CA.nombre.trim(),precio:CA.precio,desc:CA.desc,peso:d.peso,total:d.total,cup:d.cup,venta:CA.venta,img:CA.img||'',at:Date.now()});
+    c.pend.unshift({id:uid(),nombre:CA.nombre.trim(),precio:CA.precio,desc:CA.desc,cupon:CA.cupon,credito:CA.credito,envio:CA.envio,envioMan:CA.envioMan,local:CA.local,base:d.conImp,peso:d.peso,total:d.total,cup:d.cup,venta:CA.venta,img:CA.img||'',at:Date.now()});
     c.pend=c.pend.slice(0,60);save();const e=$('#ca-pend');if(e)e.innerHTML=calcPendHTML();toast('Guardado en pendientes de compra')},
   capsel:id=>{if(PEND_SEL.has(id))PEND_SEL.delete(id);else PEND_SEL.add(id);const e=$('#ca-pend');if(e)e.innerHTML=calcPendHTML()},
   capdel:id=>{const c=calcCfg();c.pend=c.pend.filter(x=>x.id!==id);PEND_SEL.delete(id);save();const e=$('#ca-pend');if(e)e.innerHTML=calcPendHTML()},
   capload:id=>{const x=calcCfg().pend.find(y=>y.id===id);if(!x)return;
-    CA={nombre:x.nombre,precio:String(x.precio||''),desc:String(x.desc||''),peso:String(x.peso),venta:x.venta||'',res:null,buscando:false,pfuente:'manual',pdetalle:'',img:x.img||'',enlace:'',enlaceEstado:''};
+    CA={nombre:x.nombre,precio:String(x.precio||''),desc:String(x.desc||''),cupon:String(x.cupon||''),credito:String(x.credito||''),envio:String(x.envio||''),envioMan:!!x.envioMan,local:!!x.local,peso:String(x.peso),venta:x.venta||'',res:null,buscando:false,pfuente:'manual',pdetalle:'',img:x.img||'',enlace:'',enlaceEstado:''};
     CA.res=calcular({peso:x.peso});render();$('#view').scrollTop=0},
   capedido:()=>{const L=calcCfg().pend,ids=L.filter(x=>PEND_SEL.has(x.id)).map(x=>x.id);
-    PD={ids:ids.length?ids:L.map(x=>x.id),flete:'',cupon:''};
+    PD={ids:ids.length?ids:L.map(x=>x.id),flete:'',cupon:'',credito:''};
     if(!PD.ids.length)return toast('Aún no hay pendientes');
     openSheet(pedidoHTML())},
   pdshare:async()=>{const P=pedidoCalc();
     const t='Pedido: '+P.items.map(i=>`${i.x.nombre} ${fmt(i.fin)} USD`).join(' · ')+`\nTotal ${fmt(P.total)} USD${P.cup?' ('+fmt(P.cup)+' CUP)':''}`;
     try{if(navigator.share){await navigator.share({text:t});return}}catch(e){}
     try{await navigator.clipboard.writeText(t);toast('Resumen copiado')}catch(e){toast('No se pudo compartir')}},
-  caclear:()=>{CA={nombre:'',precio:'',desc:'',peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};render()},
+  caclear:()=>{CA={nombre:'',precio:'',desc:'',cupon:'',credito:'',envio:'',envioMan:false,local:false,peso:'',venta:'',res:null,buscando:false,pfuente:'',pdetalle:'',img:'',enlace:'',enlaceEstado:''};render()},
   caadd:()=>{
     const d=CA.res;if(!d)return;
     draft=blankDraft();
@@ -2148,7 +2183,7 @@ document.addEventListener('input',e=>{
     if(k==='name')CK.name=el.value;else if(k==='dv')CK.discV=el.value;else if(k==='paid')CK.paid=el.value;else if(k==='date')CK.date=el.value;
     const sm=$('#ck-sum');if(sm)sm.innerHTML=ckSumHTML();return}
   if(el.id==='ab-amt'&&AB){AB.amt=el.value;return}
-  if((el.id==='pd-flete'||el.id==='pd-cupon')&&PD){if(el.id==='pd-flete')PD.flete=el.value;else PD.cupon=el.value;const r=$('#pd-res');if(r)r.innerHTML=pedidoResHTML(pedidoCalc());return}
+  if((el.id==='pd-flete'||el.id==='pd-cupon'||el.id==='pd-credito')&&PD){PD[el.id.slice(3)]=el.value;const r=$('#pd-res');if(r)r.innerHTML=pedidoResHTML(pedidoCalc());return}
   if(el.id==='es-q'||el.id==='es-p'||el.id==='es-c'){
     const q=Math.max(1,parseInt($('#es-q').value)||1),pr=num($('#es-p').value),c=num($('#es-c').value);
     const t=$('#es-tot');if(t)t.textContent=money(q*pr);
@@ -2156,7 +2191,9 @@ document.addEventListener('input',e=>{
     return;
   }
   if(el.id&&el.id.indexOf('ca-')===0){const k=el.id.slice(3);
-    if(k==='venta'){CA.venta=el.value;caGanDom()}else{CA[k]=el.value;if(k==='peso'){CA.pfuente='manual';CA.pdetalle=''}}
+    if(k==='venta'){CA.venta=el.value;caGanDom()}else{CA[k]=el.value;if(k==='peso'){CA.pfuente='manual';CA.pdetalle=''}
+      if(k==='envio')CA.envioMan=true;
+      if(k==='precio'||k==='desc'||k==='cupon')caSyncEnvio()}
     return}
   if(el.dataset.cs&&csDraft){const k=el.dataset.cs,i=+el.dataset.i;
     if(k==='pn')csDraft.pesos[i].nombre=el.value;else if(k==='pl')csDraft.pesos[i].libras=el.value;else csDraft[k]=el.value;
