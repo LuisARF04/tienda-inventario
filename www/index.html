@@ -321,7 +321,6 @@ input[type=date].inp{min-width:0;max-width:100%}
 .search .sdbtn{display:grid;place-items:center;width:32px;height:32px;margin-right:-8px;border-radius:8px;flex:none;transition:background .2s}
 .search .sdbtn.on{background:var(--accent-soft)}
 .search .sdbtn.on svg{color:var(--accent)}
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 @keyframes pop{0%{transform:scale(.6)}70%{transform:scale(1.12)}100%{transform:scale(1)}}
 #view.enter>*{animation:rise .26s cubic-bezier(.2,.8,.2,1) both}
@@ -343,6 +342,122 @@ input[type=date].inp{min-width:0;max-width:100%}
 #toast{transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
 .srow .circ i{animation:pop .25s ease}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* =========================================================
+   LIQUID GLASS
+   Fondo con luces quietas (una sola capa, no se repinta al desplazar)
+   y superficies de cristal con desenfoque real. Para que vaya fluido:
+   - las luces no se animan ni llevan filtro;
+   - el desenfoque es más corto en tarjetas y filas que en la barra y los paneles;
+   - las sombras grandes solo van en la barra, la tarjeta azul y el botón +;
+   - lo que queda fuera de la pantalla no se dibuja (content-visibility).
+   ========================================================= */
+:root{
+  --g-bg:#E9EDF5;
+  --g-orb1:rgba(47,98,232,.50); --g-orb2:rgba(56,189,248,.40); --g-orb3:rgba(124,92,255,.26);
+  --g-fill:rgba(255,255,255,.55); --g-fill2:rgba(255,255,255,.72);
+  --g-rim:rgba(255,255,255,.95); --g-rim2:rgba(255,255,255,.35); --g-edge:rgba(30,33,40,.10);
+  --g-blur:blur(14px) saturate(160%); --g-blur-hi:blur(22px) saturate(170%);
+  --line:rgba(30,33,40,.10);
+}
+:root[data-theme="dark"]{
+  --g-bg:#05060A;
+  --g-orb1:rgba(91,134,255,.42); --g-orb2:rgba(34,140,220,.26); --g-orb3:rgba(124,92,255,.22);
+  --g-fill:rgba(255,255,255,.06); --g-fill2:rgba(255,255,255,.10);
+  --g-rim:rgba(255,255,255,.22); --g-rim2:rgba(255,255,255,.05); --g-edge:rgba(255,255,255,.08);
+  --line:rgba(255,255,255,.09);
+}
+#app{background:var(--g-bg)}
+#app::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;transform:translateZ(0);
+  background:
+   radial-gradient(42% 32% at 12% 14%,var(--g-orb1),transparent 72%),
+   radial-gradient(38% 28% at 92% 38%,var(--g-orb2),transparent 72%),
+   radial-gradient(44% 32% at 20% 78%,var(--g-orb3),transparent 72%),
+   radial-gradient(34% 26% at 85% 92%,var(--g-orb1),transparent 72%)}
+#view.sheet{position:relative;z-index:1;background:transparent}
+
+/* superficies de cristal */
+.stat,.chart,.low,.search,.pcard,.row,.mrow,.lotrow,.chip,.seg,.inp,.circ,.circ.glass,.btn.ghost,.th,.lotchip,.dhero .pic,.sumbar div,.fin div{
+  background:var(--g-fill)!important;
+  -webkit-backdrop-filter:var(--g-blur);backdrop-filter:var(--g-blur);
+  border:1px solid var(--g-edge)!important;
+  box-shadow:inset 0 1px 0 var(--g-rim),inset 0 -1px 0 var(--g-rim2)}
+.pcard .th,.low .th{background:var(--g-fill2)!important;-webkit-backdrop-filter:none;backdrop-filter:none}
+.stats,.sumbar,.fin{background:transparent;border:0;gap:8px;overflow:visible}
+.stat,.sumbar div,.fin div{border-radius:14px}
+.chart,.low,.pcard,.row,.mrow,.lotrow{border-radius:16px}
+.search,.inp{border-radius:14px}
+.chip,.seg{border-radius:12px}
+.pcard{content-visibility:auto;contain-intrinsic-size:auto 200px}
+.row{content-visibility:auto;contain-intrinsic-size:auto 76px}
+.chip.on{background:var(--accent)!important;color:#fff;border-color:transparent!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.seg button.on{background:var(--g-fill2);color:var(--ink);box-shadow:inset 0 1px 0 var(--g-rim),0 1px 4px rgba(0,0,0,.12)}
+.lotchip.on{background:var(--accent-soft)!important;border-color:var(--accent)!important}
+.inp:focus{border-color:var(--accent)!important;box-shadow:inset 0 1px 0 var(--g-rim),0 0 0 3px var(--accent-soft)}
+.stat .ico{background:var(--accent);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+
+/* tarjeta principal: cristal azul */
+.hero{position:relative;overflow:hidden;border-radius:22px;border:1px solid rgba(255,255,255,.28);
+  background:linear-gradient(140deg,rgba(47,98,232,.92),rgba(70,120,255,.70));
+  -webkit-backdrop-filter:var(--g-blur-hi);backdrop-filter:var(--g-blur-hi);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.12),0 14px 32px rgba(47,98,232,.28)}
+:root[data-theme="dark"] .hero{background:linear-gradient(140deg,rgba(47,98,232,.78),rgba(30,40,90,.62))}
+.hero::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(120% 70% at 0% 0%,rgba(255,255,255,.28),transparent 45%),linear-gradient(180deg,rgba(255,255,255,.10),transparent 40%)}
+.hero>*{position:relative}
+.mini2{background:transparent;gap:8px;border-radius:0;overflow:visible}
+.mini{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.mini.gain b{color:#CFDBFF}
+.prog .tr{height:6px;border-radius:99px;background:rgba(255,255,255,.18)}
+.prog .fl{border-radius:99px;background:linear-gradient(90deg,#fff,#BFD0FF)}
+
+/* gráfico */
+.bar{border-radius:8px 8px 3px 3px;background:var(--g-fill2);border:1px solid var(--g-edge);box-shadow:inset 0 1px 0 var(--g-rim);opacity:1}
+.col.today .bar{background:linear-gradient(180deg,#7FA2FF,var(--accent));border-color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+
+/* barra de pestañas, botón + y avisos */
+.tabbar{background:var(--g-fill)!important;border:1px solid var(--g-edge)!important;border-radius:26px!important;overflow:hidden;
+  -webkit-backdrop-filter:var(--g-blur-hi);backdrop-filter:var(--g-blur-hi);
+  box-shadow:inset 0 1px 0 var(--g-rim),inset 0 -1px 0 var(--g-rim2),0 12px 30px rgba(0,0,0,.16)!important}
+.tabbar::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.16),transparent 55%)}
+.tb-ind{background:var(--g-fill2);border-radius:20px;box-shadow:inset 0 1px 0 var(--g-rim);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.fab{background:linear-gradient(150deg,#789BFF,var(--accent));border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 12px 26px rgba(47,98,232,.42)!important}
+.plus{border-radius:9px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.btn{border-radius:14px}
+.btn:not(.ghost):not(.danger){background:linear-gradient(150deg,#6E93FF,var(--accent));box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+#toast{background:var(--g-fill2);color:var(--ink);-webkit-backdrop-filter:var(--g-blur-hi);backdrop-filter:var(--g-blur-hi);
+  border:1px solid var(--g-edge);box-shadow:inset 0 1px 0 var(--g-rim),0 8px 20px rgba(0,0,0,.14)}
+
+/* pantallas superpuestas y paneles */
+.screen{background:var(--g-bg);overflow:hidden}
+.screen::before{content:"";position:absolute;inset:0;pointer-events:none;transform:translateZ(0);
+  background:radial-gradient(44% 32% at 85% 10%,var(--g-orb1),transparent 72%),radial-gradient(44% 32% at 10% 70%,var(--g-orb2),transparent 72%)}
+.screen>*{position:relative}
+.navhead,.bbar{color:var(--ink)}
+.bbar{border-top:1px solid var(--g-edge);background:var(--g-fill);-webkit-backdrop-filter:var(--g-blur-hi);backdrop-filter:var(--g-blur-hi);box-shadow:inset 0 1px 0 var(--g-rim)}
+.pill{background:linear-gradient(150deg,#6E93FF,var(--accent));color:#fff;border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.circ.ghostw{color:var(--ink)}
+.sheet.inset{background:var(--g-fill);border:1px solid var(--g-edge);box-shadow:inset 0 1px 0 var(--g-rim);border-radius:26px}
+.screen .sheet:not(.inset){background:transparent}
+.dhero{background:transparent!important;border-bottom:0!important}
+.stepper button{background:var(--accent);border-radius:9px;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+#sh .bd{background:rgba(5,8,20,.45)}
+#sh .panel{background:var(--g-fill2);-webkit-backdrop-filter:blur(26px) saturate(170%);backdrop-filter:blur(26px) saturate(170%);
+  border-radius:28px 28px 0 0;border-top:1px solid var(--g-rim);box-shadow:inset 0 1px 0 var(--g-rim);will-change:transform}
+:root[data-theme="dark"] #sh .panel{background:rgba(20,24,36,.72)}
+
+/* animaciones más ligeras */
+#view.enter>*{animation:rise .2s cubic-bezier(.2,.8,.2,1) both}
+#view.enter>:nth-child(n+7){animation:none}
+@keyframes rise{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+#ov.enter .screen{will-change:transform}
+
+/* teléfonos sin desenfoque: cristal más opaco */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  :root{--g-fill:rgba(255,255,255,.86);--g-fill2:rgba(255,255,255,.94)}
+  :root[data-theme="dark"]{--g-fill:rgba(22,25,34,.90);--g-fill2:rgba(30,34,46,.94)}
+}
 </style>
 </head>
 <body>
