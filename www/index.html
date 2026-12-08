@@ -782,7 +782,9 @@ async function pedirAlServidor(url){
       headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
     const d=await r.json();
     if(!d||d.bloqueado||(!d.name&&!d.price))return null;
-    return {name:d.name||'',price:+d.price||0,currency:d.currency||'',img:d.imagen||'',via:'servidor',
+    // el precio que el servidor sacó buscando a ciegas en el código no vale
+    const fiable=d.fuentePrecio==='meta'||d.fuentePrecio==='ld';
+    return {name:d.name||'',price:fiable?(+d.price||0):0,precioSeguro:d.fuentePrecio==='meta',currency:d.currency||'',img:d.imagen||'',via:'servidor',
       pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||''};
   }catch(e){return null}finally{clearTimeout(t)}
 }
@@ -795,7 +797,7 @@ async function pedirAlNavegador(url){
     let img='';
     if(d.image){const s=await pedirFoto(d.image);img=s||''}
     return {name:d.name||'',price:num(d.price),currency:d.currency||'',img,via:'navegador interno',
-      pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||'',local:!!d.local};
+      pesoLb:+d.pesoLb||0,textoProducto:d.textoProducto||'',local:!!d.local,visible:d.fuentePrecio==='visible'};
   }catch(e){return null}
 }
 async function pedirFoto(src){
@@ -829,16 +831,17 @@ async function traerDeEnlace(texto){
     CA.enlaceEstado=`${TIENDA_DE(url)} no dejó leer la página desde el servidor. Probando dentro de la app…`;render();
   }else{
     vias.push(d.via);
-    if(!d.price){CA.enlaceEstado=`Nombre y foto listos. Buscando el precio dentro de la app…`;render()}
+    if(!d.precioSeguro){CA.enlaceEstado=`Nombre y foto listos. Leyendo el precio de la ficha…`;render()}
   }
-  // 3. si falta algo (o el servidor no pudo nada), el navegador invisible
-  if(!d||!d.price){
+  // 3. el navegador invisible abre la ficha y lee el precio que se ve
+  // (manda sobre el del servidor, salvo que este venga de la etiqueta de producto)
+  if(!d||!d.precioSeguro){
     const d2=await pedirAlNavegador(url);
     if(d2){
       vias.push(d2.via);
       if(!d)d=d2;
       else{
-        if(!d.price&&d2.price)d.price=d2.price;
+        if(d2.price&&(d2.visible||!d.price))d.price=d2.price;
         if(!d.img&&d2.img)d.img=d2.img;
         if(!d.currency&&d2.currency)d.currency=d2.currency;
         if(!d.pesoLb&&d2.pesoLb)d.pesoLb=d2.pesoLb;
