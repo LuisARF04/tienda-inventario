@@ -1,9 +1,18 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="light">
+<html lang="es" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark light">
+<script>/* antes de pintar: tema correcto y, si toca pedir PIN, la pantalla queda tapada */
+(function(){var d=document.documentElement,t='auto';
+ try{var id=localStorage.getItem('inv_active_store')||'default',k=id==='default'?'inv_app_v1':'inv_app_v1__'+id;
+  var st=JSON.parse(localStorage.getItem(k)||'{}');if(st&&st.theme)t=st.theme}catch(e){}
+ if(t==='auto')t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+ d.dataset.theme=t;
+ try{var c=JSON.parse(localStorage.getItem('inv_lock_v1')||'{}');if(c.h&&Date.now()-(c.ok||0)>12*36e5)d.classList.add('lk-pending')}catch(e){}
+})();</script>
 <title>Mi Inventario</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -361,8 +370,8 @@ input[type=date].inp{min-width:0;max-width:100%}
   --line:rgba(30,33,40,.10);
 }
 :root[data-theme="dark"]{
-  --g-bg:#05060A;
-  --g-orb1:rgba(91,134,255,.42); --g-orb2:rgba(34,140,220,.26); --g-orb3:rgba(124,92,255,.22);
+  --g-bg:#000; --navy:#000; --frame:#000;
+  --g-orb1:transparent; --g-orb2:transparent; --g-orb3:transparent;
   --g-fill:rgba(255,255,255,.06); --g-fill2:rgba(255,255,255,.10);
   --g-rim:rgba(255,255,255,.22); --g-rim2:rgba(255,255,255,.05); --g-edge:rgba(255,255,255,.08);
   --line:rgba(255,255,255,.09);
@@ -446,6 +455,10 @@ input[type=date].inp{min-width:0;max-width:100%}
 #sh .panel{background:var(--g-fill2);-webkit-backdrop-filter:blur(26px) saturate(170%);backdrop-filter:blur(26px) saturate(170%);
   border-radius:28px 28px 0 0;border-top:1px solid var(--g-rim);box-shadow:inset 0 1px 0 var(--g-rim);will-change:transform}
 :root[data-theme="dark"] #sh .panel{background:rgba(20,24,36,.72)}
+
+html,body{background:var(--g-bg)}
+:root[data-theme="dark"] #app::before,:root[data-theme="dark"] .screen::before{display:none}
+html.lk-pending #lock{display:flex}
 
 /* animaciones más ligeras */
 #view.enter>*{animation:rise .2s cubic-bezier(.2,.8,.2,1) both}
@@ -718,7 +731,7 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on
 /* ---------- tema ---------- */
 const mq=matchMedia('(prefers-color-scheme:dark)');
 function applyTheme(){const eff=state.theme==='auto'?(mq.matches?'dark':'light'):state.theme;
-  document.documentElement.dataset.theme=eff;$('meta[name=theme-color]').content=eff==='dark'?'#141B2F':'#FFFFFF'}
+  document.documentElement.dataset.theme=eff;$('meta[name=theme-color]').content=eff==='dark'?'#000000':'#E9EDF5'}
 mq.addEventListener('change',applyTheme);
 
 /* ---------- datos de ejemplo ---------- */
@@ -1835,17 +1848,19 @@ function lockHTML(){const c=lockCfg(),dots=[0,1,2,3].map(i=>`<i class="${i<LK.bu
     <div class="lk-pad">${keys.map(k=>k===''?'<span></span>':`<button data-act="lk" data-id="${k}" aria-label="${k==='del'?'Borrar':k==='bio'?'Huella':k}">${k==='del'?'⌫':k==='bio'?ic('finger'):k}</button>`).join('')}</div>`}
 async function lockBio(){const B=BIO();if(!B)return;LK.grace=Date.now()+8000;
   try{const r=await B.verificar({titulo:'Desbloquear Inventario',cancelar:'Usar PIN'});if(r&&r.ok)hideLock()}catch(e){}}
-function showLock(){if(!lockCfg().h)return;LK.on=true;LK.buf='';LK.err='';const e=$('#lock');e.innerHTML=lockHTML();e.classList.add('on');if(lockCfg().bio)lockBio()}
-function hideLock(){LK.on=false;LK.buf='';const e=$('#lock');e.classList.remove('on');e.innerHTML=''}
+const LOCK_CADA=12*36e5; // pedir PIN o huella como mucho cada 12 horas
+const lockToca=()=>{const c=lockCfg();return !!c.h&&Date.now()-(c.ok||0)>LOCK_CADA};
+function showLock(){document.documentElement.classList.remove('lk-pending');if(!lockToca())return;LK.on=true;LK.buf='';LK.err='';const e=$('#lock');e.innerHTML=lockHTML();e.classList.add('on');if(lockCfg().bio)lockBio()}
+function hideLock(){const c=lockCfg();if(c.h){c.ok=Date.now();lockSave(c)}document.documentElement.classList.remove('lk-pending');LK.on=false;LK.buf='';const e=$('#lock');e.classList.remove('on');e.innerHTML=''}
 function lockOnHide(){if(!LK.hiddenAt)LK.hiddenAt=Date.now()}
 function lockOnShow(){const t=LK.hiddenAt;LK.hiddenAt=0;
   if(!lockCfg().h||LK.on||!t)return;
   if(Date.now()<LK.grace)return;
-  if(Date.now()-t>20000)showLock()}
+  if(lockToca())showLock()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockOnHide();else{lockOnShow();setTimeout(()=>autoBackup(false),3000)}});
 function lockSetHTML(){const c=lockCfg(),has=!!c.h;
   return `<h3>Bloqueo de la app</h3>
-    <p class="muted" style="line-height:1.5">${has?'La app pide el PIN al abrirla y cuando vuelves a ella pasados unos segundos.':'Protege tus costos y ganancias con un PIN de 4 números.'}</p>
+    <p class="muted" style="line-height:1.5">${has?'La app pide el PIN o la huella cada 12 horas.':'Protege tus costos y ganancias con un PIN de 4 números.'}</p>
     <div class="field"><label>${has?'Nuevo PIN':'PIN (4 números)'}</label><input class="inp" id="lk-p1" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div>
     <div class="field"><label>Repite el PIN</label><input class="inp" id="lk-p2" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div>
     ${LK.bioOK?`<div class="field"><label>Desbloquear con huella o rostro</label>${segH([['1','Sí'],['0','No']],(has?c.bio:LK.wantBio)?'1':'0','lkbio')}</div>`
@@ -2266,7 +2281,7 @@ const ACT={
     let bio=!!old.h&&!!old.bio;
     if(!old.h&&LK.wantBio){const B=BIO();LK.grace=Date.now()+8000;
       try{const r=await B.verificar({titulo:'Confirma tu huella',cancelar:'Cancelar'});bio=!!(r&&r.ok)}catch(e){bio=false}}
-    lockSave({h,s,bio});closeSheet();render();toast(old.h?'PIN guardado':bio?'PIN y huella activados':'PIN guardado: la app se bloqueará al salir')},
+    lockSave({h,s,bio,ok:Date.now()});closeSheet();render();toast(old.h?'PIN guardado':bio?'PIN y huella activados':'PIN guardado: se pedirá cada 12 horas')},
   lkoff:()=>ask('¿Quitar el PIN?','La app dejará de pedir PIN ni huella.','Quitar',()=>{lockSave({});render();toast('Bloqueo desactivado')},true),
   lkbio:async id=>{const c=lockCfg();
     if(!c.h){LK.wantBio=id==='1';document.querySelectorAll('#shp [data-act="lkbio"]').forEach(b=>b.classList.toggle('on',b.dataset.id===id));return}
