@@ -666,7 +666,9 @@ async function fetchRate(){
 function cv(v,from,to,rate){v=+v||0;if(!from||!to||from===to)return v;const r=rate||RATE;if(!r)return v;return from==='USD'?v*r:v/r}
 const D=(v,from,rate)=>cv(v,from||state.cur,state.cur,rate);
 const pPrice=p=>round2(D(p.price,p.priceCur));
-const pCost=p=>round2(D(p.cost,p.costCur,p.costRate));
+// costo que se muestra: promedio de todos los lotes que quedan en stock (si no queda nada, el último costo)
+function pCost(p){const L=(p.variants||[]).flatMap(v=>v.lots||[]).filter(l=>l.qty>0),q=sum(L,l=>l.qty);
+  return q?round2(sum(L,l=>l.qty*lCost(l,p))/q):round2(D(p.cost,p.costCur,p.costRate))}
 const lCost=(l,p)=>D(l.cost,l.costCur||(p&&p.costCur),l.rate||(p&&p.costRate));
 const sPrice=s=>D(s.price,s.cur,s.rate);
 const sCost=s=>D(s.cost,s.cur,s.rate);
@@ -1400,7 +1402,7 @@ function detailHTML(){
     ${(p.priceCur||state.cur)!==state.cur?`<p class="muted" style="font-size:12.5px;margin:6px 2px 0">Precio guardado: ${orig(p.price,p.priceCur)}${RATE?` · 1 USD = ${fmt(RATE)} CUP`:''}</p>`:''}
     <div class="mg" id="sellmg" style="margin:10px 0 0"></div>
     <div class="h4">Resumen del producto</div>
-    <div class="fin"><div><span>Compra${availLots.length>1?' (lote)':''}</span><b>${fmt(lot?lCost(lot,p):pCost(p))}</b>${lot&&(lot.costCur||state.cur)!==state.cur?`<span>${orig(lot.cost,lot.costCur)}</span>`:''}</div><div><span>Vendidos</span><b>${sum(S,s=>s.qty)}</b></div><div><span>Ganancia total</span><b style="color:${prof>=0?'var(--good)':'var(--bad)'}">${sgn(prof)}</b></div></div>
+    <div class="fin">${lotGroupsOf(p).length>1?`<div><span>Costo promedio</span><b>${fmt(pCost(p))}</b><span>de ${lotGroupsOf(p).length} lotes</span></div>`:`<div><span>Compra</span><b>${fmt(lot?lCost(lot,p):pCost(p))}</b>${lot&&(lot.costCur||state.cur)!==state.cur?`<span>${orig(lot.cost,lot.costCur)}</span>`:''}</div>`}<div><span>Vendidos</span><b>${sum(S,s=>s.qty)}</b></div><div><span>Ganancia total</span><b style="color:${prof>=0?'var(--good)':'var(--bad)'}">${sgn(prof)}</b></div></div>
     ${histHTML(p)}
     ${p.desc?`<div class="h4">Notas</div><p class="desc">${esc(p.desc)}</p>`:''}
     <button class="ghostbtn" data-act="restock">${ic('plus')}Reabastecer stock</button>
