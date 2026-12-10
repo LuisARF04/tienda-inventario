@@ -596,13 +596,15 @@ let state=load(activeId);
 migrateLots();
 (()=>{const entry=registry.find(r=>r.id===activeId);if(entry&&state.store)entry.name=state.store;else if(entry)entry.name=entry.name||state.store;saveRegistry(registry)})();
 function save(){try{localStorage.setItem(storageKeyFor(activeId),JSON.stringify(state))}catch(e){toast('No hay espacio. Usa fotos más pequeñas o exporta un respaldo')}
-  if(typeof resumenLuego==='function')resumenLuego()}
+  if(typeof resumenLuego==='function')resumenLuego();
+  if(typeof syncSoon==='function')syncSoon()}
 function renameActiveStore(n){const entry=registry.find(r=>r.id===activeId);if(entry){entry.name=n;saveRegistry(registry)}}
 function switchToStore(id){
   if(id===activeId){closeSheet();return}
   storeImgCache[activeId]=state.storeImg||'';
   activeId=id;localStorage.setItem(ACTIVE_KEY,id);
   state=load(id);migrateLots();if(fillSaleRates())save();ui.tab='home';closeSheet();applyTheme();render();
+  memberRows=null;setTimeout(syncDocs,800);
 }
 function createStore(name){
   const id=uid();registry.push({id,name});saveRegistry(registry);
@@ -1147,7 +1149,7 @@ function render(){
 
   $('#fab').classList.add('on');
   $('#fab').innerHTML=ic('plus');
-  if(ui.tab==='more'&&state.storeId)refreshLinks();
+  if(ui.tab==='more'&&state.storeId){refreshLinks();refreshMembers()}
   positionTabInd(prevStyle);
 }
 function positionTabInd(prevStyle){
@@ -1324,6 +1326,10 @@ function moreHTML(){
         :`<p class="muted" style="margin:0 0 12px;font-size:13px">Genera un identificador único para vincular esta tienda con tu app de finanzas.</p>
           <button class="btn full" data-act="genid">Generar ID</button>`}
       <div id="linkbox">${linkBoxHTML()}</div>
+      ${state.storeId&&sb?`<div class="h4" style="margin:22px 0 6px">Computadoras y amigos</div>
+        <p class="muted" style="font-size:13px;margin:0 0 6px;line-height:1.45">Para usar esta tienda en una PC, escribe este ID en el programa de PC y aprueba aquí la solicitud. Productos, fotos y ventas se mantienen iguales en todos los equipos.</p>
+        <div id="memberbox">${memberBoxHTML()}</div>
+        <div class="row" style="cursor:default"><div class="rm"><div class="rs" id="syncinfo">${syncInfo()}</div></div><button class="lnk" data-act="syncnow">Sincronizar ahora</button></div>`:''}
     </div>
     <div class="opt"><div>${ic('palette')}<span>Apariencia</span></div>${seg([['auto','Automático'],['light','Claro'],['dark','Oscuro']],state.theme,'theme')}</div>
     <div class="opt"><div>${ic('coin')}<span>Ver precios en</span></div>${seg(CURS.map(c=>[c,c]),state.cur,'cur')}
@@ -1857,7 +1863,7 @@ function lockOnShow(){const t=LK.hiddenAt;LK.hiddenAt=0;
   if(!lockCfg().h||LK.on||!t)return;
   if(Date.now()<LK.grace)return;
   if(lockToca())showLock()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)lockOnHide();else{lockOnShow();setTimeout(()=>autoBackup(false),3000)}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)lockOnHide();else{lockOnShow();setTimeout(()=>autoBackup(false),3000);setTimeout(()=>syncDocs(),1200)}});
 function lockSetHTML(){const c=lockCfg(),has=!!c.h;
   return `<h3>Bloqueo de la app</h3>
     <p class="muted" style="line-height:1.5">${has?'La app pide el PIN o la huella cada 12 horas.':'Protege tus costos y ganancias con un PIN de 4 números.'}</p>
@@ -1913,7 +1919,7 @@ const ACT={
     for(let i=0;i<6;i++){
       const id=String(Math.floor(10000000+Math.random()*90000000));
       const {error}=await sb.from('stores').insert({id,name:state.store,currency:state.cur,owner_id:sbUserId});
-      if(!error){state.storeId=id;save();render();toast('ID generado: '+formatId(id));return}
+      if(!error){state.storeId=id;state.sync=null;memberRows=null;save();render();toast('ID generado: '+formatId(id));return}
       if(error.code!=='23505'){toast('No se pudo generar el ID: '+error.message);return}
     }
     toast('No se pudo generar un ID disponible, intenta de nuevo');
@@ -1948,6 +1954,7 @@ const ACT={
     });
     const p={id:d.id||uid(),name:d.name.trim(),supplier:d.supplier.trim(),cat:d.cat,cost,costCur:cc,costRate:(old&&old.cost===cost&&old.costCur===cc&&old.costRate)?old.costRate:(RATE||null),price:num(d.price),priceCur:d.priceCur||state.cur,desc:d.desc.trim(),img:d.img||'',variants:vs,created:d.created||Date.now(),hist:old&&old.hist?old.hist.slice():[]};
     if(String(d.min??'').trim()!==''&&Number.isFinite(parseInt(d.min)))p.min=Math.max(0,parseInt(d.min));
+    if(old&&old.imgPath&&(old.img||'')===p.img){p.imgPath=old.imgPath;if(old.imgKey)p.imgKey=old.imgKey}
     if(!old)pushHist(p,'Alta',sum(vs,v=>v.qty));
     else if(old.cost!==p.cost||old.costCur!==p.costCur||old.price!==p.price||(old.priceCur||'')!==p.priceCur)pushHist(p,'Cambio de precio',0);
     const i=state.products.findIndex(x=>x.id===p.id);if(i>-1)state.products[i]=p;else state.products.unshift(p);
@@ -2129,6 +2136,11 @@ const ACT={
     try{if(navigator.share){await navigator.share({text,title:state.store});return}}catch(e){}
     try{window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank')}catch(e){location.href='https://wa.me/?text='+encodeURIComponent(text)}
   },
+  memapprove:(id,el)=>decideMember(id,'approved',el.dataset.role),
+  memreject:id=>decideMember(id,'rejected'),
+  memrevoke:id=>ask('¿Retirar el acceso?','Ese equipo dejará de ver y vender en esta tienda.','Retirar',()=>decideMember(id,'revoked'),true),
+  syncnow:async()=>{if(!navigator.onLine)return toast('No hay conexión a internet');toast('Sincronizando');await syncDocs();
+    const b=$('#syncinfo');if(b)b.innerHTML=syncInfo();toast(SYNCD.err?'No se pudo sincronizar: '+SYNCD.err:'Todo sincronizado')},
   linkapprove:async id=>{
     const ok=await ensureAuth();if(!ok){toast('No se pudo conectar: '+authError);return}
     const {error}=await sb.from('store_links').update({status:'approved',decided_at:new Date().toISOString()}).eq('id',id);
@@ -2378,12 +2390,125 @@ async function refreshLinks(){
   linkRequests=await loadLinks();
   const b=$('#linkbox');if(b&&ui.tab==='more')b.innerHTML=linkBoxHTML();
 }
+
+/* =========================================================
+   SINCRONIZACIÓN CON LA PC Y CON OTROS EQUIPOS
+   Cada producto, línea de venta y ticket se sube como un documento
+   (tabla sync_docs). Se guarda una huella de cada uno: lo que cambió
+   aquí se sube, y luego se baja lo que cambió en los otros equipos.
+   Las fotos van a Supabase Storage (carpeta con el ID de la tienda).
+   ========================================================= */
+const BUCKET='product-images';
+const stableJ=o=>Array.isArray(o)?'['+o.map(stableJ).join(',')+']':o&&typeof o==='object'?'{'+Object.keys(o).sort().filter(k=>o[k]!==undefined).map(k=>JSON.stringify(k)+':'+stableJ(o[k])).join(',')+'}':JSON.stringify(o);
+const hashJ=o=>{const s=typeof o==='string'?o:stableJ(o);let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)+s.length.toString(36)};
+function docsOfState(st){const m=new Map();
+  st.products.forEach(p=>{const d=Object.assign({},p);delete d.img;delete d.imgKey;m.set('product:'+p.id,{kind:'product',id:p.id,data:d})});
+  st.sales.forEach(s=>m.set('sale:'+s.id,{kind:'sale',id:s.id,data:s}));
+  Object.values(st.tickets||{}).forEach(t=>m.set('ticket:'+t.id,{kind:'ticket',id:t.id,data:t}));
+  return m}
+var SYNCD={busy:false,again:false,timer:null,at:0,err:''};
+function syncSoon(){if(!SYNCD||!sb||!state||!state.storeId)return;clearTimeout(SYNCD.timer);SYNCD.timer=setTimeout(syncDocs,2500)}
+function saveQuiet(id,st){try{localStorage.setItem(storageKeyFor(id),JSON.stringify(st))}catch(e){}}
+const blobToDataUrl=b=>new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=rej;f.readAsDataURL(b)});
+function syncInfo(){return SYNCD.err?'No se pudo sincronizar. Los cambios se guardan aquí y se suben cuando haya conexión.':SYNCD.at?'Sincronizado a las '+String(new Date(SYNCD.at).getHours()).padStart(2,'0')+':'+String(new Date(SYNCD.at).getMinutes()).padStart(2,'0'):'Todavía no se ha sincronizado'}
+async function syncDocs(){
+  if(!sb||!state||!state.storeId||!navigator.onLine)return;
+  if(SYNCD.busy){SYNCD.again=true;return}
+  SYNCD.busy=true;const st=state,sid=state.storeId,aid=activeId;let changed=false;
+  try{
+    if(!await ensureAuth())throw new Error(authError);
+    if(!st.sync||st.sync.sid!==sid)st.sync={sid,cursor:null,h:{}};
+    const sy=st.sync;
+    // fotos: subir las nuevas y olvidar las que se quitaron
+    for(const p of st.products){
+      if(p.img&&String(p.img).startsWith('data:')){const k=hashJ(p.img);
+        if(p.imgKey!==k){const path=`${sid}/${p.id}-${k}.jpg`,blob=await (await fetch(p.img)).blob();
+          const {error}=await sb.storage.from(BUCKET).upload(path,blob,{contentType:blob.type||'image/jpeg'});
+          if(error&&!/exist|duplicate/i.test(String(error.message||''))&&String(error.statusCode||'')!=='409')throw error;
+          p.imgPath=path;p.imgKey=k}}
+      else if(!p.img&&p.imgKey){delete p.imgPath;delete p.imgKey}}
+    // 1) subir lo que cambió aquí
+    const docs=docsOfState(st),ups=[];
+    for(const [k,d] of docs){const hh=hashJ(d.data);if(sy.h[k]!==hh)ups.push({k,hh,kind:d.kind,id:d.id,data:d.data})}
+    for(const k in sy.h)if(!docs.has(k)){const i=k.indexOf(':');ups.push({k,hh:null,kind:k.slice(0,i),id:k.slice(i+1),deleted:true})}
+    for(let i=0;i<ups.length;i+=80){const part=ups.slice(i,i+80);
+      const {error}=await sb.rpc('sync_push',{p_store:sid,p_docs:part.map(u=>u.deleted?{kind:u.kind,id:u.id,deleted:true}:{kind:u.kind,id:u.id,data:u.data})});
+      if(error)throw error;part.forEach(u=>{if(u.deleted)delete sy.h[u.k];else sy.h[u.k]=u.hh})}
+    // 2) bajar lo que cambió en los otros equipos
+    let after=sy.cursor?new Date(new Date(sy.cursor).getTime()-10000).toISOString():null,maxAt=sy.cursor;
+    for(let g=0;g<200;g++){
+      let q=sb.from('sync_docs').select('kind,id,data,deleted,updated_at').eq('store_id',sid).order('updated_at',{ascending:true}).limit(1000);
+      if(after)q=q.gt('updated_at',after);
+      const {data:rows,error}=await q;if(error)throw error;
+      const now=docsOfState(st);
+      for(const r of rows){const k=r.kind+':'+r.id,loc=now.get(k),lh=loc?hashJ(loc.data):null;
+        if(r.deleted){if(!loc||lh===sy.h[k]){if(loc){
+            if(r.kind==='product')st.products=st.products.filter(p=>p.id!==r.id);else if(r.kind==='sale')st.sales=st.sales.filter(s=>s.id!==r.id);else delete st.tickets[r.id];changed=true}
+          delete sy.h[k]}continue}
+        const rh=hashJ(r.data);
+        if(lh===rh){sy.h[k]=rh;continue}
+        if(loc&&lh!==sy.h[k])continue; // cambio hecho aquí que aún no se subió: se queda el de aquí
+        const d=r.data;
+        if(r.kind==='product'){const old=st.products.find(p=>p.id===d.id);
+          if(old&&old.imgPath&&old.imgPath===d.imgPath){d.img=old.img;if(old.imgKey)d.imgKey=old.imgKey}else d.img='';
+          const i=st.products.findIndex(p=>p.id===d.id);if(i>-1)st.products[i]=d;else st.products.unshift(d)}
+        else if(r.kind==='sale'){const i=st.sales.findIndex(s=>s.id===d.id);if(i>-1)st.sales[i]=d;else st.sales.push(d)}
+        else{if(!st.tickets)st.tickets={};st.tickets[d.id]=d}
+        sy.h[k]=rh;changed=true}
+      if(rows.length){const last=rows[rows.length-1].updated_at;if(!maxAt||last>maxAt)maxAt=last;after=last}
+      if(rows.length<1000)break}
+    sy.cursor=maxAt;
+    // 3) bajar las fotos que faltan (de productos creados o cambiados en la PC)
+    let n=0;for(const p of st.products){if(p.imgPath&&!p.img&&n<15){n++;
+      try{const {data,error}=await sb.storage.from(BUCKET).download(p.imgPath);if(!error&&data){p.img=await blobToDataUrl(data);p.imgKey=hashJ(p.img);changed=true}}catch(e){}}}
+    if(changed)st.sales.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    saveQuiet(aid,st);
+    SYNCD.at=Date.now();SYNCD.err='';
+    if(st===state){
+      if(changed){migrateLots();saveQuiet(aid,st);render();if(ov&&ov.type==='detail'){if(prod(ov.id))renderOv();else closeOv()}}
+      const b=$('#syncinfo');if(b)b.innerHTML=syncInfo();
+      checkPendingMembers()}
+  }catch(e){SYNCD.err=String(e&&e.message||e);const b=$('#syncinfo');if(b)b.innerHTML=syncInfo()}
+  finally{SYNCD.busy=false;if(SYNCD.again){SYNCD.again=false;setTimeout(syncDocs,500)}}
+}
+/* ---------- PCs y amigos que piden acceso a la tienda ---------- */
+var memberRows=null,memberSeen=new Set();
+async function refreshMembers(){
+  if(!sb||!state.storeId)return;if(!await ensureAuth())return;
+  const {data,error}=await sb.from('store_members').select('id,label,code,role,status,created_at').eq('store_id',state.storeId).order('created_at',{ascending:false});
+  memberRows=error?[]:data;const b=$('#memberbox');if(b&&ui.tab==='more')b.innerHTML=memberBoxHTML()}
+async function checkPendingMembers(){
+  if(!sb||!state.storeId)return;
+  const {data}=await sb.from('store_members').select('id,label').eq('store_id',state.storeId).eq('status','pending');
+  (data||[]).forEach(m=>{if(memberSeen.has(m.id))return;memberSeen.add(m.id);toast(`${m.label||'Un equipo'} pide acceso a tu tienda. Apruébalo en Configuración.`)});
+  if(data&&data.length&&ui.tab==='more')refreshMembers()}
+function memberBoxHTML(){
+  if(memberRows===null)return `<p class="muted" style="font-size:13px;margin:6px 0">Cargando solicitudes</p>`;
+  const pend=memberRows.filter(m=>m.status==='pending'),appr=memberRows.filter(m=>m.status==='approved');
+  if(!pend.length&&!appr.length)return `<p class="muted" style="font-size:13px;margin:6px 0">Ningún equipo ha pedido acceso todavía.</p>`;
+  const cb='padding:9px 12px;font-size:13px;width:auto;flex:1 1 auto';
+  return pend.map(m=>`<div class="row" style="cursor:default;flex-wrap:wrap;align-items:flex-start;gap:10px">
+      <div class="rm" style="flex:1 1 100%"><div class="rn">${esc(m.label||'Equipo sin nombre')}</div>
+        <div class="rs">Código: <b style="color:var(--ink)">${esc(m.code.slice(0,3)+' '+m.code.slice(3))}</b>. Compruébalo con el que se ve en esa PC antes de aprobar.</div></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;width:100%">
+        <button class="btn" style="${cb}" data-act="memapprove" data-id="${m.id}" data-role="owner">Mía: acceso total</button>
+        <button class="btn ghost" style="${cb}" data-act="memapprove" data-id="${m.id}" data-role="seller">Amigo: vender y ver</button>
+        <button class="btn ghost" style="${cb};color:var(--bad)" data-act="memreject" data-id="${m.id}">Rechazar</button></div></div>`).join('')
+    +appr.map(m=>`<div class="row" style="cursor:default"><div class="rm"><div class="rn">${esc(m.label||'Equipo sin nombre')}</div><div class="rs">${m.role==='owner'?'Acceso total':'Solo vender y ver'}</div></div>
+      <button class="lnk" style="color:var(--bad)" data-act="memrevoke" data-id="${m.id}">Revocar</button></div>`).join('')}
+async function decideMember(id,status,role){
+  if(!await ensureAuth())return toast('No se pudo conectar: '+authError);
+  const {error}=await sb.rpc('decide_store_access',{p_id:id,p_status:status,p_role:role||null});
+  if(error)return toast('No se pudo: '+error.message);
+  toast(status==='approved'?(role==='owner'?'Listo: ese equipo tiene acceso total':'Listo: ese equipo puede vender y ver'):status==='rejected'?'Solicitud rechazada':'Acceso retirado');
+  refreshMembers()}
+
 function linkBoxHTML(){
   if(!state.storeId)return'';
   if(!sb)return `<p class="muted" style="font-size:13px;margin-top:10px">Configura la conexión con la base de datos para ver aquí las solicitudes de Wallet.</p>`;
   if(linkRequests===null)return `<p class="muted" style="font-size:13px;margin-top:10px">Cargando solicitudes…</p>`;
   const pend=linkRequests.filter(l=>l.status==='pending'),appr=linkRequests.filter(l=>l.status==='approved');
-  if(!pend.length&&!appr.length)return `<p class="muted" style="font-size:13px;margin-top:10px">Nadie ha pedido acceso a esta tienda todavía.</p>`;
+  if(!pend.length&&!appr.length)return `<p class="muted" style="font-size:13px;margin-top:10px">Nadie ha pedido acceso desde Wallet todavía.</p>`;
   return (pend.length?`<div class="h4" style="margin:18px 0 10px">Solicitudes pendientes</div>${pend.map(l=>`
     <div class="row" style="align-items:flex-start">
       <div class="rm"><div class="rn">${esc(l.device_label||'Dispositivo')}</div>
@@ -2519,6 +2644,9 @@ if(!state.onboarded)showOnb();
 if(sb)ensureAuth();
 refreshRate();
 setTimeout(()=>checkUpdate(true),2500);
+setTimeout(()=>syncDocs(),1800);
+setInterval(()=>{if(!document.hidden)syncDocs()},30000);
+window.addEventListener('online',()=>syncDocs());
 })();
 </script>
 </body>
