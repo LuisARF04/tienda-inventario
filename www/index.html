@@ -1919,7 +1919,7 @@ const ACT={
     for(let i=0;i<6;i++){
       const id=String(Math.floor(10000000+Math.random()*90000000));
       const {error}=await sb.from('stores').insert({id,name:state.store,currency:state.cur,owner_id:sbUserId});
-      if(!error){state.storeId=id;state.sync=null;memberRows=null;save();render();toast('ID generado: '+formatId(id));return}
+      if(!error){state.storeId=id;state.sync=null;delete state.storeImgKey;memberRows=null;save();render();toast('ID generado: '+formatId(id));return}
       if(error.code!=='23505'){toast('No se pudo generar el ID: '+error.message);return}
     }
     toast('No se pudo generar un ID disponible, intenta de nuevo');
@@ -2428,6 +2428,13 @@ async function syncDocs(){
           if(error&&!/exist|duplicate/i.test(String(error.message||''))&&String(error.statusCode||'')!=='409')throw error;
           p.imgPath=path;p.imgKey=k}}
       else if(!p.img&&p.imgKey){delete p.imgPath;delete p.imgKey}}
+    // foto de la tienda (la ve la PC)
+    if(st.storeImg&&String(st.storeImg).startsWith('data:')){const k=hashJ(st.storeImg);
+      if(st.storeImgKey!==k){const path=`${sid}/tienda-${k}.jpg`,blob=await (await fetch(st.storeImg)).blob();
+        const {error}=await sb.storage.from(BUCKET).upload(path,blob,{contentType:blob.type||'image/jpeg'});
+        if(error&&!/exist|duplicate/i.test(String(error.message||''))&&String(error.statusCode||'')!=='409')throw error;
+        const {error:e2}=await sb.from('stores').update({img_path:path}).eq('id',sid);if(e2)throw e2;st.storeImgKey=k}}
+    else if(!st.storeImg&&st.storeImgKey){await sb.from('stores').update({img_path:null}).eq('id',sid);delete st.storeImgKey}
     // 1) subir lo que cambió aquí
     const docs=docsOfState(st),ups=[];
     for(const [k,d] of docs){const hh=hashJ(d.data);if(sy.h[k]!==hh)ups.push({k,hh,kind:d.kind,id:d.id,data:d.data})}
