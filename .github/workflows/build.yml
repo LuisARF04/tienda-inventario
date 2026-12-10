@@ -91,6 +91,18 @@ jobs:
           sed -i "s/const APP_VERSION='dev'/const APP_VERSION='$VER'/" $F
           grep -q "const APP_VERSION='$VER'" $F
 
+      # Avisos push (Firebase): solo si está el archivo firebase/google-services.json.
+      # Sin él, la app compila igual y los avisos quedan apagados.
+      - name: Activar los avisos push
+        if: github.ref == 'refs/heads/main' && hashFiles('firebase/google-services.json') != ''
+        run: |
+          set -e
+          cp firebase/google-services.json android/app/google-services.json
+          F=android/app/src/main/assets/public/index.html
+          sed -i "s/const PUSH_READY=false;/const PUSH_READY=true;/" $F
+          grep -q "const PUSH_READY=true;" $F
+          echo "Avisos push activados"
+
       - name: Dar permiso de ejecución a gradlew
         run: chmod +x android/gradlew
  

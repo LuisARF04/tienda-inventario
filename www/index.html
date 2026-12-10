@@ -2479,6 +2479,24 @@ async function syncDocs(){
   }catch(e){SYNCD.err=String(e&&e.message||e);const b=$('#syncinfo');if(b)b.innerHTML=syncInfo()}
   finally{SYNCD.busy=false;if(SYNCD.again){SYNCD.again=false;setTimeout(syncDocs,500)}}
 }
+/* ---------- avisos push de ventas hechas en otro equipo ----------
+   Solo se activa cuando la compilación incluye el archivo de Firebase
+   (firebase/google-services.json): el flujo de GitHub pone PUSH_READY en true. */
+const PUSH_READY=false;
+async function initPush(){
+  const PN=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
+  if(!PUSH_READY||!PN||!sb)return;
+  try{
+    let st=await PN.checkPermissions();
+    if(st.receive==='prompt'||st.receive==='prompt-with-rationale')st=await PN.requestPermissions();
+    if(st.receive!=='granted')return;
+    await PN.removeAllListeners();
+    PN.addListener('registration',async t=>{if(await ensureAuth())await sb.rpc('register_push_token',{p_token:t.value,p_platform:'android'})});
+    PN.addListener('pushNotificationReceived',n=>{toast((n.title?n.title+'. ':'')+(n.body||''));syncDocs()});
+    PN.addListener('pushNotificationActionPerformed',()=>setTimeout(syncDocs,500));
+    await PN.register();
+  }catch(e){}
+}
 /* ---------- PCs y amigos que piden acceso a la tienda ---------- */
 var memberRows=null,memberSeen=new Set();
 async function refreshMembers(){
@@ -2653,6 +2671,7 @@ if(sb)ensureAuth();
 refreshRate();
 setTimeout(()=>checkUpdate(true),2500);
 setTimeout(()=>syncDocs(),1800);
+setTimeout(()=>initPush(),3000);
 setInterval(()=>{if(!document.hidden)syncDocs()},30000);
 window.addEventListener('online',()=>syncDocs());
 })();
