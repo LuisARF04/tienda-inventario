@@ -1956,7 +1956,8 @@ const ACT={
     if(String(d.min??'').trim()!==''&&Number.isFinite(parseInt(d.min)))p.min=Math.max(0,parseInt(d.min));
     if(old&&old.imgPath&&(old.img||'')===p.img){p.imgPath=old.imgPath;if(old.imgKey)p.imgKey=old.imgKey}
     if(!old)pushHist(p,'Alta',sum(vs,v=>v.qty));
-    else if(old.cost!==p.cost||old.costCur!==p.costCur||old.price!==p.price||(old.priceCur||'')!==p.priceCur)pushHist(p,'Cambio de precio',0);
+    else{const dq=sum(vs,v=>v.qty)-stock(old);if(dq)pushHist(p,'Ajuste',dq);
+      if(old.cost!==p.cost||old.costCur!==p.costCur||old.price!==p.price||(old.priceCur||'')!==p.priceCur)pushHist(p,'Cambio de precio',0)}
     const i=state.products.findIndex(x=>x.id===p.id);if(i>-1)state.products[i]=p;else state.products.unshift(p);
     save();
     if(d.id){draft=null;ov={type:'detail',id:p.id,vid:(vs.find(v=>v.qty>0)||vs[0]).id,qty:1,lotId:null,price:String(pPrice(p))};renderOv();render()}else closeOv();
