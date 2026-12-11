@@ -412,6 +412,50 @@ b,strong{font-weight:500}
 /* Configuración por grupos */
 .sgrp{font-size:14px;line-height:20px;font-weight:500;color:var(--accent);margin:24px 4px 10px}
 
+
+/* Configuración a pantalla completa, sin desplazar */
+#view.more{display:flex;flex-direction:column}
+.setwrap{flex:1 0 auto;display:flex;flex-direction:column;gap:20px}
+.setwrap .profile{margin:0}
+.setwrap .setlist .mrow:last-child{margin-bottom:0}
+.setwrap #updbox{margin:0}
+.stores{display:flex;justify-content:center;gap:14px;margin-top:16px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.stores::-webkit-scrollbar{display:none}
+.stv{display:flex;flex-direction:column;align-items:center;gap:6px;width:64px;flex:none}
+.stv .stav{width:46px;height:46px;border-radius:50%;font-size:16px;font-weight:500;border:1px solid var(--line)}
+.stv .stav.add{background:transparent;border:1px dashed var(--muted);color:var(--muted)}
+.stv .stav.add svg{width:20px;height:20px}
+.stn{font-size:12px;line-height:16px;color:var(--muted);max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chipsep{flex:none;width:1px;align-self:stretch;margin:6px 2px;background:var(--line)}
+.fin em{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:1px}
+.mini b,.stat b{white-space:nowrap}
+
+
+/* Configuración: tarjeta de perfil que ocupa el espacio libre; secciones y actualización juntas abajo */
+.setwrap .setbot{display:flex;flex-direction:column;gap:12px}
+.setwrap .setlist .mrow{margin-bottom:10px}
+.setwrap .profile{flex:1;display:flex;flex-direction:column;justify-content:center;background:linear-gradient(160deg,var(--hero2),var(--tile));border:1px solid var(--line);border-radius:20px;padding:22px 16px}
+.setwrap .avatar{width:104px;height:104px;font-size:40px}
+.setwrap .stores{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.setwrap .stv{width:72px}.setwrap .stv .stav{width:56px;height:56px;font-size:20px}.setwrap .stn{font-size:13px;max-width:72px}
+/* teléfonos más bajos: todo encoge para que no haga falta desplazar */
+@media (max-height:860px){
+  .setwrap{gap:14px}
+  .setwrap .profile{padding:16px 14px}
+  .setwrap .avatar{width:84px;height:84px;font-size:34px;margin-bottom:10px}
+  .setwrap .stores{margin-top:14px;padding-top:12px}
+  .setwrap .stv .stav{width:48px;height:48px;font-size:18px}
+  .setwrap .setlist .mrow{margin-bottom:8px;padding:12px 16px}
+  .setwrap #updbox{padding:12px 16px}
+}
+@media (max-height:740px){
+  .setwrap .avatar{width:64px;height:64px;font-size:26px;margin-bottom:8px}
+  .setwrap .profile h2{font-size:20px}
+  .setwrap .stv .stav{width:42px;height:42px;font-size:16px}
+  .setwrap .setlist .mrow{padding:10px 14px}
+  .setwrap .setbot{gap:8px}
+}
+
 /* =========================================================
    LIQUID GLASS (opcional: Configuración → Apariencia; clase html.glass)
    Fondo con luces quietas (una sola capa, no se repinta al desplazar)
@@ -624,6 +668,7 @@ const num=s=>parseFloat(String(s).replace(',','.'))||0;
 const sum=(a,f)=>Array.isArray(a)?a.reduce((t,x)=>t+f(x),0):0;
 const fmt=n=>(Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const sgn=n=>(n>0?'+':'')+fmt(n);
+const sgnM=n=>sgn(n)+' '+state.cur;
 
 const blank=()=>({v:1,onboarded:false,store:'Mi tienda',storeImg:'',storeId:'',theme:'auto',cur:'CUP',products:[],sales:[],tickets:{},cart:{name:'',lines:[]},notif:{inst:true,daily:true,h:9,m:0},minDef:2,auto:{on:true,last:0}});
 const formatId=id=>id?id.slice(0,4)+' '+id.slice(4):'';
@@ -1196,7 +1241,7 @@ function calcular(d){
 /* ---------- vistas principales ---------- */
 let lastTab=null;
 function render(){
-  const v=$('#view');
+  const v=$('#view');v.classList.toggle('more',ui.tab==='more');
   if(lastTab!==null&&lastTab!==ui.tab){v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter')}
   lastTab=ui.tab;
   v.innerHTML=ui.tab==='home'?homeHTML():ui.tab==='inv'?invHTML():ui.tab==='sales'?salesHTML():ui.tab==='calc'?calcHTML():moreHTML();
@@ -1259,14 +1304,14 @@ function homeHTML(){
       <div class="lab">Dinero recaudado</div>
       <div class="big">${fmt(rev)}<small>${state.cur}</small></div>
       <div class="mini2">
-        <div class="mini gain"><div class="lab">${ic('trend').replace('class="i"','class="i" style="width:15px;height:15px"')}Ganancia</div><b>${sgn(prof)}</b></div>
+        <div class="mini gain"><div class="lab">${ic('trend').replace('class="i"','class="i" style="width:15px;height:15px"')}Ganancia</div><b>${sgnM(prof)}</b></div>
         <div class="mini"><div class="lab">Artículos vendidos</div><b>${units}</b></div>
       </div>
       <div class="prog"><div class="tr"><div class="fl" style="width:${pct}%"></div></div>
         <span>${invested?(pct>=100?'Ya recuperaste todo lo que invertiste':`Capital recuperado: ${Math.round(pct)}% de ${money(invested)}`):'Agrega productos para ver tu avance'}</span></div>
     </div>
     <div class="sec"><h3>Ganancia real</h3></div>
-    <div class="fin"><div><span>Hoy</span><b ${gc(gHoy)}>${sgn(gHoy)}</b></div><div><span>7 días</span><b ${gc(gSem)}>${sgn(gSem)}</b></div><div><span>Este mes</span><b ${gc(gMes)}>${sgn(gMes)}</b></div></div>
+    <div class="fin">${[['Hoy',gHoy],['7 días',gSem],['Este mes',gMes]].map(([l,g])=>`<div><span>${l}</span><b ${gc(g)}>${sgn(g)}</b><em>${state.cur}</em></div>`).join('')}</div>
     <p class="muted" style="font-size:12px;margin:8px 2px 0;line-height:1.45">${rev>0?`Margen del periodo: ${fmt(margen)} % sobre lo cobrado. `:''}Cada venta descuenta lo que pagaste por ese lote, con la tasa del día de la compra.</p>
     ${dl.length?`<button class="mrow" style="margin-top:14px" data-act="debtlist">${ic('alert')}<span>Por cobrar: ${money(debtTot)} (${dl.length})</span>${ic('chev')}</button>`:''}
     ${low.length?`<div class="sec"><h3>Por reponer</h3></div><div class="scrollx">${low.slice(0,10).map(p=>`<button class="low" data-act="open" data-id="${p.id}">${thumb(p)}<b>${esc(p.name)}</b><span>${stock(p)?stock(p)+' en stock':'Agotado'}</span></button>`).join('')}</div>`:''}
@@ -1275,7 +1320,7 @@ function homeHTML(){
       <div class="stat"><div class="ico">${ic('box')}</div><div class="lab">Unidades en stock</div><b>${stockUnits}</b></div>
       <div class="stat"><div class="ico">${ic('layers')}</div><div class="lab">Productos</div><b>${state.products.length}</b></div>
       <div class="stat"><div class="ico">${ic('coin')}</div><div class="lab">Invertido en stock</div><b>${money(stockCost)}</b></div>
-      <div class="stat"><div class="ico">${ic('trend')}</div><div class="lab">Ganancia por vender</div><b>${sgn(stockVal-stockCost)}</b></div>
+      <div class="stat"><div class="ico">${ic('trend')}</div><div class="lab">Ganancia por vender</div><b>${sgnM(stockVal-stockCost)}</b></div>
     </div>
     ${rankHTML()}
     <div class="sec"><h3>Ganancia diaria</h3></div>${chartHTML()}
@@ -1334,8 +1379,7 @@ function invHTML(){
   return `<div class="top"><div><div class="hello">${state.products.length} productos</div><div class="title">Inventario</div></div>${gearBtn()}</div>
     <div class="search">${ic('search')}<input id="q" placeholder="Buscar: nombre, tienda, talla, color…" value="${esc(ui.q)}" autocomplete="off"></div>
     <div class="selectwrap"><select id="catsel">${cats.map(c=>`<option value="${esc(c)}" ${ui.cat===c?'selected':''}>${c==='Todos'?'Todas las categorías':esc(c)}</option>`).join('')}</select>${ic('chev')}</div>
-    <div class="chips"><button class="chip ${ui.onlyAvail?'on':''}" data-act="onlyavail">${ui.onlyAvail?'✓ ':''}Solo disponibles</button></div>
-    ${sups.length>1?`<div class="chips">${['Todas',...sups].map(c=>`<button class="chip ${ui.sup===c?'on':''}" data-act="sup" data-id="${esc(c)}">${c==='Todas'?'Todas las tiendas':esc(c)}</button>`).join('')}</div>`:''}
+    <div class="chips"><button class="chip ${ui.onlyAvail?'on':''}" data-act="onlyavail">${ui.onlyAvail?'✓ ':''}Solo disponibles</button>${sups.length>1?`<span class="chipsep"></span>${['Todas',...sups].map(c=>`<button class="chip ${ui.sup===c?'on':''}" data-act="sup" data-id="${esc(c)}">${c==='Todas'?'Todas las tiendas':esc(c)}</button>`).join('')}`:''}</div>
     <div id="grid">${gridHTML()}</div>`;
 }
 function salesFilteredList(){
@@ -1372,8 +1416,11 @@ function salesHTML(){
 const segS=(items,cur,act)=>`<div class="seg">${items.map(([k,l])=>`<button class="${cur===k?'on':''}" data-act="${act}" data-id="${k}">${l}</button>`).join('')}</div>`;
 const sRow=(act,icon,label,cls)=>`<button class="mrow ${cls||''}" data-act="${act}">${ic(icon)}<span>${label}</span>${ic('chev')}</button>`;
 const sGrp=t=>`<div class="sgrp">${t}</div>`;
-function profileHTML(){return `<div class="profile"><div class="avatar">${state.storeImg?`<img src="${state.storeImg}" alt="">`:esc((state.store.trim()[0]||'T').toUpperCase())}</div><h2>${esc(state.store)}</h2>
-    <p class="muted">${state.products.length} productos y ${state.sales.length} ventas</p></div>`}
+function profileHTML(){const otras=registry.filter(r=>r.id!==activeId);
+  return `<div class="profile"><div class="avatar">${state.storeImg?`<img src="${state.storeImg}" alt="">`:esc((state.store.trim()[0]||'T').toUpperCase())}</div><h2>${esc(state.store)}</h2>
+    <p class="muted">${state.products.length} productos y ${state.sales.length} ventas</p>
+    <div class="stores">${otras.map(r=>{const img=storeImgOf(r.id);return `<button class="stv" data-act="gostore" data-id="${r.id}"><span class="stav">${img?`<img src="${img}" alt="">`:esc(((r.name||'T').trim()[0]||'T').toUpperCase())}</span><span class="stn">${esc(r.name)}</span></button>`}).join('')}
+      <button class="stv" data-act="switchstore" aria-label="Nueva tienda"><span class="stav add">${ic('plus')}</span><span class="stn">Nueva</span></button></div></div>`}
 function apariHTML(){return `<div class="opt"><div>${ic('palette')}<span>Tema</span></div>${segS([['auto','Automático'],['light','Claro'],['dark','Oscuro']],state.theme,'theme')}</div>
     <div class="opt"><div>${ic('sparkle')}<span>Liquid glass</span></div>${segS([['0','Desactivado'],['1','Activado']],state.glass?'1':'0','glass')}
       <p class="muted sm">Tarjetas y barras de cristal. Gasta un poco más de batería.</p></div>
@@ -1398,9 +1445,9 @@ const SETSUB={
   herr:()=>`<h3>Herramientas</h3>${sRow('calcset','calc','Calculadora')}${sRow('notifset','bell','Avisos de poco stock')}${sRow('sharelist','share','Compartir lista de disponibles')}${sRow('repset','file','Exportar reporte (Excel o PDF)')}`,
   datos:()=>`<h3>Datos y seguridad</h3>${sRow('lockset','lock',lockLbl())}${sRow('bkset','up','Respaldo')}<div style="height:14px"></div>${sRow('demo','sparkle','Cargar datos de ejemplo')}${sRow('wipe','trash','Borrar todos los datos','red')}`
 };
+const SETS=[['setsub_tienda','store','Tienda'],['setsub_pref','palette','Preferencias'],['setsub_herr','calc','Herramientas'],['setsub_datos','lock','Datos y seguridad']];
 function moreHTML(){
-  return `${profileHTML()}${sRow('setsub_tienda','store','Tienda')}${sRow('setsub_pref','palette','Preferencias')}${sRow('setsub_herr','calc','Herramientas')}${sRow('setsub_datos','lock','Datos y seguridad')}
-    <div class="opt" id="updbox" style="margin-top:14px">${updBoxHTML()}</div>`;
+  return `<div class="setwrap">${profileHTML()}<div class="setbot"><div class="setlist">${SETS.map(x=>sRow(...x)).join('')}</div><div class="opt" id="updbox">${updBoxHTML()}</div></div></div>`;
 }
 
 let csDraft=null;
