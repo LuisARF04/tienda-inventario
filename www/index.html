@@ -822,8 +822,9 @@ function payBreakdown(E){const m={};
   const k=Object.keys(m).filter(x=>m[x]>0.004);
   return k.length?'Cobrado: '+k.map(x=>`${esc(x)} ${fmt(m[x])}`).join(' · '):''}
 // Historial de precios de compra/venta de un producto
-function pushHist(p,k,qty){p.hist=p.hist||[];
-  p.hist.push({d:new Date().toISOString(),k,cost:p.cost,cur:p.costCur,rate:p.costRate||RATE||null,price:p.price,pcur:p.priceCur,qty:qty||0});
+function pushHist(p,k,qty,sell){p.hist=p.hist||[];
+  // sell: precio de venta propio de un lote reabastecido (si no, el del producto)
+  p.hist.push({d:new Date().toISOString(),k,cost:p.cost,cur:p.costCur,rate:p.costRate||RATE||null,price:sell?sell.price:p.price,pcur:sell?sell.cur:p.priceCur,qty:qty||0});
   if(p.hist.length>40)p.hist=p.hist.slice(-40)}
 function fillSaleRates(){if(!RATE)return false;let n=0;state.sales.forEach(s=>{if(!s.rate){s.rate=RATE;n++}});
   state.products.forEach(p=>{if(!p.costRate){p.costRate=RATE;n++}(p.variants||[]).forEach(v=>(v.lots||[]).forEach(l=>{if(!l.rate){l.rate=RATE;n++}}))});return n>0}
@@ -2259,7 +2260,7 @@ const ACT={
         if(!v){v={id:uid(),size:sz,color:co,qty:0,lots:[]};p.variants.push(v)}}
       if(!v)return;addLot(v,q,c,cur,sp,RS.spCur);total+=q});
     if(p.cost!==c||p.costCur!==cur)p.costRate=RATE||null;p.cost=c;p.costCur=cur;
-    pushHist(p,'Reabastecimiento',total);save();closeSheet();
+    pushHist(p,'Reabastecimiento',total,sp>0?{price:sp,cur:RS.spCur}:null);save();closeSheet();
     if(draft&&draft.id===p.id)draftAfterRestock(p,snap);
     renderOv();margin();render();toast(`Se agregaron ${total} ${total===1?'unidad':'unidades'}`)},
   opensale:id=>{const s=state.sales.find(x=>x.id===id);if(!s)return;const sp=round2(sPrice(s)),sc=round2(sCost(s)),pr=s.qty*(sp-sc),t=tkOf(s);
