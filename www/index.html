@@ -456,6 +456,20 @@ b,strong{font-weight:500}
   .setwrap .setbot{gap:8px}
 }
 
+
+/* Reabastecer */
+.rsbtn{margin:0 0 20px!important;border-style:solid!important;border-color:var(--accent)!important;color:var(--accent)!important}
+.rshd{display:grid;gap:8px;font-size:12px;color:var(--muted);margin:0 0 6px;padding:0 4px}
+.rshd.nw{grid-template-columns:1.25fr 1fr .7fr 34px}
+.rshd.ex,.rsrow.ex{grid-template-columns:1fr 64px 34px}
+.rsrow{display:grid;gap:8px;margin-bottom:8px;align-items:center}
+.rsrow .inp{padding:12px;text-align:center}
+.rsrow select{padding:12px 36px 12px 12px!important}
+.rsrow button{width:34px;height:34px;border-radius:8px;background:var(--bad-soft);color:var(--bad);display:grid;place-items:center}
+.rsrow button svg{width:16px;height:16px}
+.rsgo{background:var(--accent)!important;color:#fff}
+#sh .panel{max-height:92%;overflow-y:auto}
+
 /* =========================================================
    LIQUID GLASS (opcional: Configuración → Apariencia; clase html.glass)
    Fondo con luces quietas (una sola capa, no se repinta al desplazar)
@@ -714,7 +728,7 @@ function createStore(name){
   ui.tab='home';closeSheet();render();
 }
 const ui={tab:'home',rank:'top',period:'all',speriod:'all',cat:'Todos',sup:'Todas',q:'',onlyAvail:false,sDates:false,sq:'',sFrom:'',sTo:''};
-let ov=null,draft=null,confirmCb=null,restockCurr='CUP';
+let ov=null,draft=null,confirmCb=null,RS=null;
 const round2=n=>Math.round(n*100)/100;
 
 const money=n=>fmt(n)+' '+state.cur;
@@ -743,10 +757,11 @@ function migrateLots(){
     });
   });
 }
-function addLot(v,qty,cost,cur){
-  cur=cur||state.cur;
-  const ex=v.lots.find(l=>(l.costCur||state.cur)===cur&&Math.abs(l.cost-cost)<0.005&&(!RATE||!l.rate||l.rate===RATE));
-  if(ex)ex.qty+=qty;else v.lots.push({id:uid(),cost,costCur:cur,rate:RATE||null,qty});
+function addLot(v,qty,cost,cur,sp,spCur){
+  cur=cur||state.cur;sp=sp>0?sp:0;
+  if(!Array.isArray(v.lots))v.lots=[];
+  const ex=v.lots.find(l=>(l.costCur||state.cur)===cur&&Math.abs(l.cost-cost)<0.005&&(!RATE||!l.rate||l.rate===RATE)&&Math.abs((l.sp||0)-sp)<0.005&&(!sp||(l.spCur||state.cur)===(spCur||state.cur)));
+  if(ex)ex.qty+=qty;else{const l={id:uid(),cost,costCur:cur,rate:RATE||null,qty};if(sp){l.sp=sp;l.spCur=spCur||state.cur}v.lots.push(l)}
   v.qty=sum(v.lots,l=>l.qty);
 }
 function defaultLot(v){if(!v)return null;return v.lots.find(l=>l.qty>0)||v.lots[0]||null}
@@ -766,6 +781,8 @@ async function fetchRate(){
 function cv(v,from,to,rate){v=+v||0;if(!from||!to||from===to)return v;const r=rate||RATE;if(!r)return v;return from==='USD'?v*r:v/r}
 const D=(v,from,rate)=>cv(v,from||state.cur,state.cur,rate);
 const pPrice=p=>round2(D(p.price,p.priceCur));
+// precio de venta de un lote: el suyo si al reabastecer se puso uno, si no el del producto
+const lotSell=(l,p)=>l&&l.sp>0?round2(D(l.sp,l.spCur)):pPrice(p);
 // costo que se muestra: promedio de todos los lotes que quedan en stock (si no queda nada, el último costo)
 function pCost(p){const L=(p.variants||[]).flatMap(v=>v.lots||[]).filter(l=>l.qty>0),q=sum(L,l=>l.qty);
   return q?round2(sum(L,l=>l.qty*lCost(l,p))/q):round2(D(p.cost,p.costCur,p.costRate))}
@@ -1484,11 +1501,18 @@ function renderOv(){
   if(ov.type==='detail')sellDom();
   setTimeout(()=>o.classList.remove('enter'),320);
 }
+// al elegir variante: toma su primer lote con stock y el precio de venta de ese lote
+function ovLot(p){const v=p&&p.variants.find(x=>x.id===ov.vid);if(!v)return;
+  if(!Array.isArray(v.lots)||!v.lots.length)v.lots=[{id:uid(),cost:p.cost||0,costCur:p.costCur,qty:v.qty||0}];
+  const l=defaultLot(v);ov.lotId=l&&l.id;ov.price=String(lotSell(l,p))}
+// ficha del producto: la variante viene marcada solo si hay una sola para elegir
+function detailOv(p){const av=p.variants.filter(v=>v.qty>0),v=av.length===1?av[0]:(p.variants.length===1?p.variants[0]:null);
+  ov={type:'detail',id:p.id,vid:v?v.id:null,qty:1,lotId:null,price:String(pPrice(p))};if(v)ovLot(p);return ov}
 function detailHTML(){
   const p=prod(ov.id);if(!p){closeOv();return ''}
-  let v=p.variants.find(x=>x.id===ov.vid);if(!v){v=p.variants.find(x=>x.qty>0)||p.variants[0];ov.vid=v&&v.id}
+  let v=p.variants.find(x=>x.id===ov.vid);if(!v)ov.vid=null;
   if(v&&(!Array.isArray(v.lots)||!v.lots.length))v.lots=[{id:uid(),cost:p.cost||0,costCur:p.costCur,qty:v.qty||0}];
-  let lot=v&&v.lots.find(l=>l.id===ov.lotId);if(!lot){lot=defaultLot(v);ov.lotId=lot&&lot.id}
+  let lot=v&&v.lots.find(l=>l.id===ov.lotId);if(v&&!lot){lot=defaultLot(v);ov.lotId=lot&&lot.id}
   const st=stock(p),can=!!(lot&&lot.qty>0);
   const S=state.sales.filter(s=>s.pid===p.id),prof=sum(S,sProf);
   const price=num(ov.price);
@@ -1501,7 +1525,7 @@ function detailHTML(){
     <div class="h4">Talla, tamaño o color</div>
     <div class="vchips">${p.variants.map(x=>`<button class="vchip ${x.id===ov.vid?'on':''} ${x.qty<1?'off':''}" ${x.qty<1?'disabled':''} data-act="pickvar" data-id="${x.id}">${esc(vlabel(x))}<i>${x.qty}</i></button>`).join('')}</div>
     ${availLots.length>1?`<div class="h4">Lote de compra a vender</div>
-    <div class="vchips">${availLots.map(l=>`<button class="lotchip ${l.id===ov.lotId?'on':''}" data-act="picklot" data-id="${l.id}">Compra: ${fmt(lCost(l,p))} ${state.cur}${(l.costCur||state.cur)!==state.cur?` <span style="color:var(--muted)">(${orig(l.cost,l.costCur)})</span>`:''}<i style="display:block;color:var(--muted);font-weight:600">${l.qty} disp.</i></button>`).join('')}</div>`:''}
+    <div class="vchips">${availLots.map(l=>`<button class="lotchip ${l.id===ov.lotId?'on':''}" data-act="picklot" data-id="${l.id}">Compra: ${fmt(lCost(l,p))} ${state.cur}${(l.costCur||state.cur)!==state.cur?` <span style="color:var(--muted)">(${orig(l.cost,l.costCur)})</span>`:''}${l.sp>0?` · Venta: ${fmt(lotSell(l,p))}`:''}<i style="display:block;color:var(--muted);font-weight:600">${l.qty} disp.</i></button>`).join('')}</div>`:''}
     <div class="h4">Precio de venta por unidad</div>
     <input class="inp" data-f="price" inputmode="decimal" value="${esc(ov.price)}" autocomplete="off">
     ${(p.priceCur||state.cur)!==state.cur?`<p class="muted" style="font-size:12px;margin:6px 2px 0">Precio guardado: ${orig(p.price,p.priceCur)}${RATE?` · 1 USD = ${fmt(RATE)} CUP`:''}</p>`:''}
@@ -1510,9 +1534,8 @@ function detailHTML(){
     <div class="fin">${lotGroupsOf(p).length>1?`<div><span>Costo promedio</span><b>${fmt(pCost(p))}</b><span>de ${lotGroupsOf(p).length} lotes</span></div>`:`<div><span>Compra</span><b>${fmt(lot?lCost(lot,p):pCost(p))}</b>${lot&&(lot.costCur||state.cur)!==state.cur?`<span>${orig(lot.cost,lot.costCur)}</span>`:''}</div>`}<div><span>Vendidos</span><b>${sum(S,s=>s.qty)}</b></div><div><span>Ganancia total</span><b style="color:${prof>=0?'var(--good)':'var(--bad)'}">${sgn(prof)}</b></div></div>
     ${histHTML(p)}
     ${p.desc?`<div class="h4">Notas</div><p class="desc">${esc(p.desc)}</p>`:''}
-    <button class="ghostbtn" data-act="restock">${ic('plus')}Reabastecer stock</button>
   </div>
-  <div class="bbar"><div><small>Total a cobrar</small><b id="tot">${fmt(price*ov.qty)}<em>${state.cur}</em></b></div><div style="display:flex;gap:10px;align-items:center"><button class="circ ghostw" data-act="tocart" ${can?'':'disabled'} aria-label="Agregar al carrito">${ic('cart')}</button><button class="pill" style="min-width:130px;padding:16px 26px" data-act="sell" ${can?'':'disabled'}>Vender</button></div></div></div>`;
+  <div class="bbar"><div><small>Total a cobrar</small><b id="tot">${fmt(price*ov.qty)}<em>${state.cur}</em></b></div><div style="display:flex;gap:10px;align-items:center"><button class="circ ghostw" data-act="tocart" ${can||(!v&&st)?'':'disabled'} aria-label="Agregar al carrito">${ic('cart')}</button><button class="pill" style="min-width:130px;padding:16px 26px" data-act="sell" ${can||(!v&&st)?'':'disabled'}>Vender</button></div></div></div>`;
 }
 function histHTML(p){
   const H=(p.hist||[]).slice().reverse().slice(0,6);if(!H.length)return '';
@@ -1527,6 +1550,32 @@ function sellDom(){
   const t=$('#tot');if(t)t.innerHTML=fmt(price*ov.qty)+`<em>${state.cur}</em>`;
   const m=$('#sellmg');if(m)m.innerHTML=`Ganancia de esta venta: <b class="${u>=0?'g':'r'}">${sgn(u*ov.qty)} ${state.cur}</b>`;
 }
+/* ---------- reabastecer (desde Editar producto) ---------- */
+function rsRead(){if(!RS)return;
+  document.querySelectorAll('#shp [data-rs]').forEach(e=>{const [k,i,f]=e.dataset.rs.split(':');if(k==='ex')RS.ex[+i][f]=e.value;else if(k==='nw')RS.nw[+i][f]=e.value;else RS[k]=e.value})}
+function rsHTML(){const p=prod(ov.id),R=RS,curS=(act,on)=>`<div class="seg sm">${CURS.map(c=>`<button data-act="${act}" data-id="${c}" class="${on===c?'on':''}">${c}</button>`).join('')}</div>`;
+  const rows=R.mode==='exist'
+    ?`<div class="rshd ex"><span>Variante</span><span>Cant.</span><span></span></div>`+R.ex.map((r,i)=>`<div class="rsrow ex"><div class="selectwrap" style="margin:0"><select data-rs="ex:${i}:vid"><option value="">Elige una variante</option>${p.variants.map(v=>`<option value="${v.id}" ${r.vid===v.id?'selected':''}>${esc(vlabel(v))} (hay ${v.qty})</option>`).join('')}</select>${ic('chev')}</div><input class="inp" data-rs="ex:${i}:q" inputmode="numeric" value="${esc(r.q)}" placeholder="0"><button data-act="rsdel" data-id="${i}" aria-label="Quitar fila">${ic('trash')}</button></div>`).join('')
+    :`<div class="rshd nw"><span>Talla o tamaño</span><span>Color</span><span>Cant.</span><span></span></div>`+R.nw.map((r,i)=>`<div class="vrow"><input class="inp" data-rs="nw:${i}:size" value="${esc(r.size)}" placeholder="Talla"><input class="inp" data-rs="nw:${i}:color" value="${esc(r.color)}" placeholder="Color"><input class="inp" data-rs="nw:${i}:q" inputmode="numeric" value="${esc(r.q)}" placeholder="0"><button data-act="rsdel" data-id="${i}" aria-label="Quitar fila">${ic('trash')}</button></div>`).join('');
+  return `<h3>Reabastecer</h3><p class="muted" style="margin-bottom:14px">${esc(p.name)}</p>
+    <div class="seg" style="margin-bottom:18px">${[['exist','Variante existente'],['new','Nueva variante']].map(([k,l])=>`<button class="${R.mode===k?'on':''}" data-act="rsmode" data-id="${k}">${l}</button>`).join('')}</div>
+    ${rows}
+    <button class="ghostbtn" style="margin:4px 0 16px" data-act="rsadd">${ic('plus')}Agregar otra variante</button>
+    <div class="two"><div class="field"><label>Precio de compra</label><input class="inp" data-rs="c" inputmode="decimal" value="${esc(R.c)}" placeholder="${fmt(p.cost)}">${curS('rscurr',R.cur)}</div>
+      <div class="field"><label>Precio de venta</label><input class="inp" data-rs="sp" inputmode="decimal" value="${esc(R.sp)}" placeholder="${fmt(p.price)}">${curS('rsspcurr',R.spCur)}</div></div>
+    <p class="muted sm" style="margin:-6px 2px 14px">Si dejas el precio de venta vacío, se usa el del producto (${orig(p.price,p.priceCur||state.cur)}). Si lo escribes, solo estas unidades se venden a ese precio.</p>
+    <button class="btn full rsgo" data-act="dorestock">Agregar al inventario</button>`}
+// tras reabastecer con Editar producto abierto: el formulario suma lo que llegó sin perder lo que ya escribiste
+function draftAfterRestock(p,snap){
+  p.variants.forEach(v=>{let d=draft.variants.find(x=>x.id===v.id);
+    if(!d){d=JSON.parse(JSON.stringify(v));d.qty=String(v.qty);draft.variants.push(d);return}
+    if(!Array.isArray(d.lots))d.lots=[];let added=0;
+    (v.lots||[]).forEach(l=>{const dq=l.qty-(snap.get(l.id)||0);if(dq<=0)return;added+=dq;
+      const dl=d.lots.find(x=>x.id===l.id);if(dl)dl.qty+=dq;else d.lots.push(Object.assign(JSON.parse(JSON.stringify(l)),{qty:dq}))});
+    if(added)d.qty=String((parseInt(d.qty)||0)+added)});
+  const typed=new Map((draft.lotGroups||[]).map(g=>[g.key,g]));
+  draft.lotGroups=lotGroupsOf({variants:draft.variants,costCur:p.costCur,costRate:p.costRate}).map(g=>{const t=typed.get(g.key);return t?Object.assign(g,{cost:t.cost,cur:t.cur}):g});
+  if(draft.lotGroups.length===1){draft.cost=draft.lotGroups[0].cost;draft.costCurr=draft.lotGroups[0].cur}}
 function blankDraft(){return {name:'',supplier:'',cat:'Ropa y Calzado',cost:'',costCurr:state.cur,price:'',priceCur:state.cur,lotGroups:[],desc:'',img:'',min:'',variants:[{id:uid(),size:'',color:'',qty:''}]}}
 function formHTML(){
   const d=draft,sups=[...new Set(state.products.map(p=>p.supplier).filter(Boolean))];
@@ -1550,7 +1599,8 @@ function formHTML(){
       <div class="mg" id="mg"></div>
       <div class="field" style="margin-bottom:8px"><label>Variantes (talla o tamaño, color y cantidad)</label></div>
       ${d.variants.map((v,i)=>`<div class="vrow"><input class="inp" data-f="v" data-i="${i}" data-k="size" value="${esc(v.size)}" placeholder="Talla / tamaño"><input class="inp" data-f="v" data-i="${i}" data-k="color" value="${esc(v.color)}" placeholder="Color"><input class="inp" data-f="v" data-i="${i}" data-k="qty" inputmode="numeric" value="${esc(v.qty)}" placeholder="Cant."><button data-act="delvar" data-id="${i}" aria-label="Quitar">${ic('trash')}</button></div>`).join('')}
-      <button class="ghostbtn" style="margin:4px 0 20px" data-act="addvar">${ic('plus')}Agregar variante</button>
+      <button class="ghostbtn" style="margin:4px 0 ${d.id?'10':'20'}px" data-act="addvar">${ic('plus')}Agregar variante</button>
+      ${d.id?`<button class="ghostbtn rsbtn" data-act="restock">${ic('plus')}Reabastecer</button>`:''}
       <div class="field"><label>Avisarme cuando queden (unidades) · vacío = ${esc(state.minDef??2)}</label><input class="inp" data-f="min" inputmode="numeric" value="${esc(d.min)}" placeholder="${esc(state.minDef??2)}" autocomplete="off"></div>
       <div class="field"><label>Notas (opcional)</label><textarea class="inp" data-f="desc" placeholder="Material, marca, detalles…">${esc(d.desc)}</textarea></div>
     </div>
@@ -2007,11 +2057,11 @@ const ACT={
   sup:id=>{ui.sup=id;render()},
   gear:()=>{ui.tab='more';render();$('#view').scrollTop=0},
   sdates:()=>{const open=ui.sDates||ui.sFrom||ui.sTo;ui.sDates=!open;if(open){ui.sFrom='';ui.sTo=''}render();const el=$('#sq');if(el&&ui.sq)el.setSelectionRange(el.value.length,el.value.length)},
-  open:id=>{const p=prod(id);if(!p)return;const v=p.variants.find(v=>v.qty>0)||p.variants[0];ov={type:'detail',id,vid:v&&v.id,qty:1,price:String(pPrice(p))};openOv()},
+  open:id=>{const p=prod(id);if(!p)return;ov=detailOv(p);openOv()},
   close:()=>closeOv(),
   new:()=>{draft=blankDraft();ov={type:'form'};openOv();margin()},
   edit:()=>{const p=prod(ov.id);draft=JSON.parse(JSON.stringify(p));draft.lotGroups=lotGroupsOf(p);const g0=draft.lotGroups.length===1?draft.lotGroups[0]:null;draft.cost=g0?g0.cost:String(p.cost);draft.costCurr=g0?g0.cur:(p.costCur||state.cur);draft.price=String(p.price);draft.priceCur=p.priceCur||state.cur;draft.variants.forEach(v=>v.qty=String(v.qty));ov={type:'form',id:p.id};renderOv();margin()},
-  formback:()=>{if(ov.id){const p=prod(ov.id);draft=null;ov={type:'detail',id:p.id,vid:(p.variants.find(v=>v.qty>0)||p.variants[0]).id,qty:1,price:String(pPrice(p))};renderOv()}else closeOv()},
+  formback:()=>{if(ov.id){const p=prod(ov.id);draft=null;detailOv(p);renderOv()}else closeOv()},
   addvar:()=>{draft.variants.push({id:uid(),size:'',color:'',qty:''});renderOv();margin();const r=document.querySelectorAll('.vrow');r[r.length-1].querySelector('input').focus()},
   delvar:id=>{if(draft.variants.length>1){draft.variants.splice(+id,1);renderOv();margin()}else toast('Debe haber al menos una variante')},
   photo:()=>{photoTarget='product';$('#file').click()},
@@ -2051,7 +2101,8 @@ const ACT={
     const vs=d.variants.map(v=>{
       const qty=Math.max(0,parseInt(v.qty)||0);
       let lots=Array.isArray(v.lots)?v.lots.map(l=>{const m=remap[lotKey(l,old)];
-        return {id:l.id||uid(),cost:m?m.cost:l.cost,costCur:m?m.cur:(l.costCur||(old&&old.costCur)||state.cur),rate:m?m.rate:(l.rate||null),qty:l.qty}}):[];
+        const o={id:l.id||uid(),cost:m?m.cost:l.cost,costCur:m?m.cur:(l.costCur||(old&&old.costCur)||state.cur),rate:m?m.rate:(l.rate||null),qty:l.qty};
+        if(l.sp>0){o.sp=l.sp;o.spCur=l.spCur||state.cur}return o}):[];
       const lotSum=sum(lots,l=>l.qty);
       if(qty!==lotSum){
         const diff=qty-lotSum;
@@ -2069,7 +2120,7 @@ const ACT={
       if(old.cost!==p.cost||old.costCur!==p.costCur||old.price!==p.price||(old.priceCur||'')!==p.priceCur)pushHist(p,'Cambio de precio',0)}
     const i=state.products.findIndex(x=>x.id===p.id);if(i>-1)state.products[i]=p;else state.products.unshift(p);
     save();
-    if(d.id){draft=null;ov={type:'detail',id:p.id,vid:(vs.find(v=>v.qty>0)||vs[0]).id,qty:1,lotId:null,price:String(pPrice(p))};renderOv();render()}else closeOv();
+    if(d.id){draft=null;detailOv(p);renderOv();render()}else closeOv();
     toast(d.id?'Cambios guardados':'Producto agregado');
   },
   pricecurr:id=>{draft.priceCur=id;renderOv();margin()},
@@ -2084,8 +2135,8 @@ const ACT={
   lgcur:id=>{const [i,c]=id.split(':');draft.lotGroups[+i].cur=c;renderOv();margin()},
   costcurr:id=>{draft.costCurr=id;renderOv();margin()},
   delprod:()=>ask('¿Eliminar producto?','Se quitará del inventario. Tus ventas anteriores se conservan en el historial.','Eliminar',()=>{state.products=state.products.filter(p=>p.id!==ov.id);save();closeOv();toast('Producto eliminado')},true),
-  pickvar:id=>{ov.vid=id;ov.qty=1;ov.lotId=null;renderOv()},
-  picklot:id=>{ov.lotId=id;ov.qty=1;renderOv()},
+  pickvar:id=>{ov.vid=id;ov.qty=1;ov.lotId=null;ovLot(prod(ov.id));renderOv()},
+  picklot:id=>{ov.lotId=id;ov.qty=1;const p=prod(ov.id),v=p.variants.find(x=>x.id===ov.vid),l=v&&v.lots.find(x=>x.id===id);ov.price=String(lotSell(l,p));renderOv()},
   onlyavail:()=>{ui.onlyAvail=!ui.onlyAvail;render()},
   zoomphoto:()=>{const p=prod(ov.id);if(!p||!p.img)return;$('#lb').innerHTML=`<img src="${p.img}" alt="">`;$('#lb').classList.add('on')},
   closelb:()=>{$('#lb').classList.remove('on');$('#lb').innerHTML=''},
@@ -2093,14 +2144,16 @@ const ACT={
   qplus:()=>{const p=prod(ov.id),v=p.variants.find(x=>x.id===ov.vid),lot=v&&v.lots.find(l=>l.id===ov.lotId);if(lot&&ov.qty<lot.qty){ov.qty++;renderOv();sellDom()}},
   sell:()=>{
     const p=prod(ov.id),v=p.variants.find(x=>x.id===ov.vid),lot=v&&v.lots.find(l=>l.id===ov.lotId);
-    if(!v||!lot||ov.qty<1||ov.qty>lot.qty)return toast('No hay suficiente stock en ese lote');
+    if(!v)return toast('Elige una variante');
+    if(!lot||ov.qty<1||ov.qty>lot.qty)return toast('No hay suficiente stock en ese lote');
     const price=num(ov.price);if(price<=0)return toast('Escribe el precio de venta');
     CK={mode:'single',lines:[{pid:p.id,vid:v.id,lotId:lot.id,qty:ov.qty,price,cur:state.cur}],name:'',discT:'pct',discV:'',pay:'Efectivo',paid:'',date:''};
     openSheet(checkoutHTML());
   },
   tocart:()=>{
     const p=prod(ov.id),v=p.variants.find(x=>x.id===ov.vid),lot=v&&v.lots.find(l=>l.id===ov.lotId);
-    if(!v||!lot||ov.qty<1)return toast('Elige un producto con stock');
+    if(!v)return toast('Elige una variante');
+    if(!lot||ov.qty<1)return toast('Elige un producto con stock');
     const price=num(ov.price);if(price<=0)return toast('Escribe el precio de venta');
     const c=cart(),inCart=sum(c.lines.filter(l=>l.lotId===lot.id),l=>l.qty);
     if(inCart+ov.qty>lot.qty)return toast(`Ya tienes ${inCart} de este lote en el carrito: solo caben ${Math.max(0,lot.qty-inCart)} más`);
@@ -2182,20 +2235,33 @@ const ACT={
       tkLines(t).forEach(s=>{restoreLine(s);pullSale(s.id)});
       state.sales=state.sales.filter(s=>s.tk!==id);delete state.tickets[id];save();render();toast('Venta anulada y stock restaurado')},true)},
   rank:id=>{ui.rank=id;render()},
-  restock:keep=>{const p=prod(ov.id);if(keep!==true)restockCurr=p.costCur||state.cur;
-    openSheet(`<h3>Reabastecer</h3><p class="muted">Suma unidades al stock de ${esc(p.name)}. Si el precio de compra es distinto al de antes, se guarda como un lote nuevo (podrás elegir cuál vender).</p>
-      <div class="field"><label>Variante</label><select class="inp" id="rs-v">${p.variants.map(v=>`<option value="${v.id}" ${v.id===ov.vid?'selected':''}>${esc(vlabel(v))} (hay ${v.qty})</option>`).join('')}</select></div>
-      <div class="field"><label>Cantidad que llegó</label><input class="inp" id="rs-q" inputmode="numeric" placeholder="0"></div>
-      <div class="field"><label>Precio de compra de este lote</label><input class="inp" id="rs-c" inputmode="decimal" placeholder="${fmt(p.cost)} ${p.costCur||state.cur}">
-        <div class="seg sm">${CURS.map(c=>`<button data-act="rscurr" data-id="${c}" class="${restockCurr===c?'on':''}">${c}</button>`).join('')}</div></div>
-      <button class="btn full" data-act="dorestock">Agregar al inventario</button>`)},
-  rscurr:id=>{const c=$('#rs-c'),q=$('#rs-q'),vv=$('#rs-v'),keep=[c&&c.value,q&&q.value,vv&&vv.value];restockCurr=id;ACT.restock(true);if(keep[0])$('#rs-c').value=keep[0];if(keep[1])$('#rs-q').value=keep[1];if(keep[2])$('#rs-v').value=keep[2]},
-  dorestock:()=>{const p=prod(ov.id),v=p.variants.find(x=>x.id===$('#rs-v').value),q=parseInt($('#rs-q').value)||0;
-    if(q<1)return toast('Escribe la cantidad');
-    // Sin escribir precio: se usa el del producto, en su moneda
-    const typed=num($('#rs-c').value),c=typed||p.cost||0,cur=typed?restockCurr:(p.costCur||state.cur);
-    addLot(v,q,c,cur);if(p.cost!==c||p.costCur!==cur)p.costRate=RATE||null;p.cost=c;p.costCur=cur;pushHist(p,'Reabastecimiento',q);
-    ov.vid=v.id;ov.lotId=null;save();closeSheet();renderOv();sellDom();toast('Stock actualizado')},
+  restock:()=>{const p=prod(ov.id);if(!p)return;
+    RS={mode:'exist',ex:[{vid:'',q:''}],nw:[{size:'',color:'',q:''}],c:'',cur:p.costCur||state.cur,sp:'',spCur:p.priceCur||state.cur};openSheet(rsHTML())},
+  rsmode:id=>{rsRead();RS.mode=id;openSheet(rsHTML())},
+  rsadd:()=>{rsRead();if(RS.mode==='exist')RS.ex.push({vid:'',q:''});else RS.nw.push({size:'',color:'',q:''});openSheet(rsHTML())},
+  rsdel:i=>{rsRead();const L=RS.mode==='exist'?RS.ex:RS.nw;L.splice(+i,1);if(!L.length)L.push(RS.mode==='exist'?{vid:'',q:''}:{size:'',color:'',q:''});openSheet(rsHTML())},
+  rscurr:id=>{rsRead();RS.cur=id;openSheet(rsHTML())},
+  rsspcurr:id=>{rsRead();RS.spCur=id;openSheet(rsHTML())},
+  dorestock:()=>{rsRead();const p=prod(ov.id);if(!p)return;
+    const rows=RS.mode==='exist'?RS.ex.filter(r=>r.vid||r.q):RS.nw.filter(r=>r.size.trim()||r.color.trim()||r.q);
+    if(!rows.length)return toast(RS.mode==='exist'?'Elige una variante':'Escribe la talla o el color');
+    for(const r of rows){const q=parseInt(r.q)||0;
+      if(RS.mode==='exist'&&!r.vid)return toast('Elige una variante');
+      if(RS.mode==='new'&&!r.size.trim()&&!r.color.trim())return toast('Escribe la talla o el color');
+      if(q<1)return toast('Escribe la cantidad que llegó')}
+    // sin precio de compra: el del producto, en su moneda
+    const typed=num(RS.c),c=typed||p.cost||0,cur=typed?RS.cur:(p.costCur||state.cur),sp=num(RS.sp);
+    let total=0;const snap=new Map();p.variants.forEach(v=>(v.lots||[]).forEach(l=>snap.set(l.id,l.qty)));
+    rows.forEach(r=>{const q=parseInt(r.q)||0;let v;
+      if(RS.mode==='exist')v=p.variants.find(x=>x.id===r.vid);
+      else{const sz=r.size.trim(),co=r.color.trim(),k=x=>(x||'').trim().toLowerCase();
+        v=p.variants.find(x=>k(x.size)===k(sz)&&k(x.color)===k(co));
+        if(!v){v={id:uid(),size:sz,color:co,qty:0,lots:[]};p.variants.push(v)}}
+      if(!v)return;addLot(v,q,c,cur,sp,RS.spCur);total+=q});
+    if(p.cost!==c||p.costCur!==cur)p.costRate=RATE||null;p.cost=c;p.costCur=cur;
+    pushHist(p,'Reabastecimiento',total);save();closeSheet();
+    if(draft&&draft.id===p.id)draftAfterRestock(p,snap);
+    renderOv();margin();render();toast(`Se agregaron ${total} ${total===1?'unidad':'unidades'}`)},
   opensale:id=>{const s=state.sales.find(x=>x.id===id);if(!s)return;const sp=round2(sPrice(s)),sc=round2(sCost(s)),pr=s.qty*(sp-sc),t=tkOf(s);
     openSheet(`<h3>${esc(s.name)}</h3><p class="muted">${esc(s.variant)}, ${fdate(s.date)}${t&&t.pay?' · '+esc(t.pay):''}${t&&t.name?' · '+esc(t.name):''}</p>
       <div class="field"><label>Cantidad</label><input class="inp" id="es-q" inputmode="numeric" value="${s.qty}"></div>
