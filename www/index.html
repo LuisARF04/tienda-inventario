@@ -411,9 +411,6 @@ b,strong{font-weight:500}
 
 /* Configuración por grupos */
 .sgrp{font-size:14px;line-height:20px;font-weight:500;color:var(--accent);margin:24px 4px 10px}
-.prevord{background:var(--accent-soft);border:1px dashed var(--accent);border-radius:12px;padding:10px;margin-bottom:18px}
-.prevord>span{display:block;font-size:12px;color:var(--accent);font-weight:500;margin:0 2px 8px}
-.prevord .seg button{font-size:12px;padding:8px 2px}
 
 /* =========================================================
    LIQUID GLASS (opcional: Configuración → Apariencia; clase html.glass)
@@ -1394,34 +1391,16 @@ function connInner(){return `<p class="muted" style="margin:0 0 14px;line-height
     <div id="memberbox">${memberBoxHTML()}</div>
     <div class="row" style="cursor:default"><div class="rm"><div class="rs" id="syncinfo">${syncInfo()}</div></div><button class="lnk" data-act="syncnow">Sincronizar ahora</button></div>`:''}`}
 function connHTML(){return `<h3>Conexiones</h3><div id="connbox">${connInner()}</div>`}
-/* Sub-pantallas del orden C */
+/* Configuración: cuatro entradas, cada una abre su panel */
 const SETSUB={
   tienda:()=>`<h3>Tienda</h3>${sRow('editstore','store','Datos de la tienda')}${sRow('switchstore','store','Cambiar o crear tienda')}${sRow('connset','link','Conexiones (Wallet y PC)')}`,
   pref:()=>`<h3>Preferencias</h3>${apariHTML()}`,
   herr:()=>`<h3>Herramientas</h3>${sRow('calcset','calc','Calculadora')}${sRow('notifset','bell','Avisos de poco stock')}${sRow('sharelist','share','Compartir lista de disponibles')}${sRow('repset','file','Exportar reporte (Excel o PDF)')}`,
   datos:()=>`<h3>Datos y seguridad</h3>${sRow('lockset','lock',lockLbl())}${sRow('bkset','up','Respaldo')}<div style="height:14px"></div>${sRow('demo','sparkle','Cargar datos de ejemplo')}${sRow('wipe','trash','Borrar todos los datos','red')}`
 };
-const SETORD={
-  /* A: agrupado por tema, todo a la vista */
-  A:()=>`${sGrp('Tienda')}${sRow('editstore','store','Datos de la tienda')}${sRow('switchstore','store','Cambiar o crear tienda')}${sRow('connset','link','Conexiones (Wallet y PC)')}
-    ${sGrp('Ventas e inventario')}${sRow('calcset','calc','Calculadora')}${sRow('notifset','bell','Avisos de poco stock')}${sRow('sharelist','share','Compartir lista de disponibles')}${sRow('repset','file','Exportar reporte (Excel o PDF)')}
-    ${sGrp('Apariencia')}${apariHTML()}
-    ${sGrp('Datos y seguridad')}${sRow('lockset','lock',lockLbl())}${sRow('bkset','up','Respaldo')}
-    ${sGrp('Aplicación')}<div class="opt" id="updbox">${updBoxHTML()}</div>${sRow('demo','sparkle','Cargar datos de ejemplo')}${sRow('wipe','trash','Borrar todos los datos','red')}`,
-  /* B: lo que más se toca arriba */
-  B:()=>`<div class="opt" id="updbox">${updBoxHTML()}</div>
-    ${sGrp('Uso diario')}${sRow('calcset','calc','Calculadora')}${sRow('sharelist','share','Compartir lista de disponibles')}${sRow('repset','file','Exportar reporte (Excel o PDF)')}${sRow('notifset','bell','Avisos de poco stock')}
-    ${sGrp('Apariencia')}${apariHTML()}
-    ${sGrp('Tienda y conexiones')}${sRow('editstore','store','Datos de la tienda')}${sRow('switchstore','store','Cambiar o crear tienda')}${sRow('connset','link','Conexiones (Wallet y PC)')}
-    ${sGrp('Seguridad y respaldo')}${sRow('lockset','lock',lockLbl())}${sRow('bkset','up','Respaldo')}
-    ${sGrp('Avanzado')}${sRow('demo','sparkle','Cargar datos de ejemplo')}${sRow('wipe','trash','Borrar todos los datos','red')}`,
-  /* C: pocas entradas, cada una abre su panel */
-  C:()=>`${sRow('setsub_tienda','store','Tienda')}${sRow('setsub_pref','palette','Preferencias')}${sRow('setsub_herr','calc','Herramientas')}${sRow('setsub_datos','lock','Datos y seguridad')}
-    <div class="opt" id="updbox" style="margin-top:14px">${updBoxHTML()}</div>`
-};
-function moreHTML(){const o=window.PREVIEW_ORD||'A';
-  return `${window.PREVIEW_ORD?`<div class="prevord"><span>Vista previa del orden</span>${segS([['A','A · Por tema'],['B','B · Más usado'],['C','C · Paneles']],o,'prevord')}</div>`:''}
-    ${profileHTML()}${SETORD[o]()}`;
+function moreHTML(){
+  return `${profileHTML()}${sRow('setsub_tienda','store','Tienda')}${sRow('setsub_pref','palette','Preferencias')}${sRow('setsub_herr','calc','Herramientas')}${sRow('setsub_datos','lock','Datos y seguridad')}
+    <div class="opt" id="updbox" style="margin-top:14px">${updBoxHTML()}</div>`;
 }
 
 let csDraft=null;
@@ -2200,7 +2179,6 @@ const ACT={
   glass:id=>{state.glass=id==='1';save();applyTheme();render();reSub()},
   connset:()=>openSheet(connHTML()),
   setsub_tienda:()=>openSub('tienda'),setsub_pref:()=>openSub('pref'),setsub_herr:()=>openSub('herr'),setsub_datos:()=>openSub('datos'),
-  prevord:id=>{window.PREVIEW_ORD=id;render()},
   cur:async id=>{
     if(id===state.cur)return;
     if(!RATE){toast('Obteniendo la tasa de cambio…');await refreshRate()}
