@@ -116,13 +116,13 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .search svg{color:var(--muted)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .pcard{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:left;display:block;width:100%}
-.pcard .th{height:104px;margin-bottom:10px;border-radius:6px}
+.pcard .th{aspect-ratio:1/1;margin-bottom:10px;border-radius:6px}
 .pcard .pn{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcard .ps{font-family:var(--mono);font-size:12px;color:var(--muted);margin:3px 0 10px;font-weight:500}
 .pcard .ps.lowq{color:var(--bad);font-weight:500}
-.pcard .pp{display:flex;align-items:center;gap:4px}
+.pcard .pp{display:flex;align-items:baseline;justify-content:flex-end;gap:4px}
 .pcard .pp b{font-family:var(--mono);color:var(--ink);font-size:15px;font-weight:600}
-.pcard .pp small{color:var(--muted);font-size:11px;font-weight:600;flex:1}
+.pcard .pp small{color:var(--muted);font-size:11px;font-weight:500}
 .plus{width:28px;height:28px;border-radius:7px;background:var(--accent);color:#fff;display:grid;place-items:center}
 .plus svg{width:16px;height:16px;stroke-width:3}
 .pcard.out{opacity:.55}
@@ -514,7 +514,7 @@ html.glass .stat,html.glass .sumbar div,html.glass .fin div{border-radius:14px}
 html.glass .chart,html.glass .low,html.glass .pcard,html.glass .row,html.glass .mrow,html.glass .lotrow{border-radius:16px}
 html.glass .search,html.glass .inp{border-radius:14px}
 html.glass .chip,html.glass .seg{border-radius:12px}
-html.glass .pcard{content-visibility:auto;contain-intrinsic-size:auto 200px}
+html.glass .pcard{content-visibility:auto;contain-intrinsic-size:auto 270px}
 html.glass .row{content-visibility:auto;contain-intrinsic-size:auto 76px}
 html.glass .chip.on{background:var(--accent)!important;color:#fff;border-color:transparent!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
 html.glass .seg button.on{background:var(--g-fill2);color:var(--ink);box-shadow:inset 0 1px 0 var(--g-rim),0 1px 4px rgba(0,0,0,.12)}
@@ -576,7 +576,7 @@ html.glass[data-theme="dark"] #app::before,html.glass[data-theme="dark"] .screen
 /* siempre activo */
 html.glass #app::after{display:none}
 html,body{background:var(--frame)}
-.pcard{content-visibility:auto;contain-intrinsic-size:auto 200px}
+.pcard{content-visibility:auto;contain-intrinsic-size:auto 270px}
 .row{content-visibility:auto;contain-intrinsic-size:auto 76px}
 html.lk-pending #lock{display:flex}
 #view.enter>*{animation:rise .2s cubic-bezier(.2,.8,.2,1) both}
@@ -1389,7 +1389,7 @@ function gridHTML(){
     return `<button class="pcard ${st?'':'out'}" data-act="open" data-id="${p.id}">${thumb(p)}
       <div class="pn">${esc(p.name)}</div>
       <div class="ps ${st&&st<=minOf(p)?'lowq':''}">${st?st+(st>1?' en stock':' en stock'):'Agotado'}${p.supplier?'':''}</div>
-      <div class="pp"><b>${fmt(pPrice(p))}</b><small>${state.cur}</small><span class="plus">${ic('plus')}</span></div></button>`}).join('')}</div>`;
+      <div class="pp"><b>${fmt(pPrice(p))}</b><small>${state.cur}</small></div></button>`}).join('')}</div>`;
 }
 function invHTML(){
   const cats=['Todos',...CATS.map(c=>c.n).filter(n=>state.products.some(p=>p.cat===n)),'Poco stock'];
